@@ -5,7 +5,7 @@ None of the steps below has been carried out. Each needs the owner's explicit ap
 ## 1. Apply the migration (staging first)
 
 1. Confirm which Supabase project is Orion's, and who owns it. `blbtppjqbpcuoivvqqhe` is the ref recorded in the verification report.
-2. Create a staging branch, then apply the migrations in order. `20261221090000_executive_boardroom.sql` must come after `venture_stage_gates`.
+2. Create a staging branch, then apply the migrations in order. `20261221090000_executive_boardroom.sql` must come after `venture_stage_gates`, and `20261222090000_operating_teams.sql` must come after the boardroom migration.
 3. Run the Supabase security and performance advisors, and resolve any findings.
 4. Run the boardroom suite on the staging DB. It is `.github/scripts/test-db-boardroom.sql`, and needs a disposable copy because it creates fixtures.
 
@@ -40,6 +40,12 @@ Function secrets. Set these with `supabase secrets set`. Never put them in `VITE
 select cron.schedule('boardroom-reminders', '* * * * *', $$select private.dispatch_due_meeting_reminders()$$);
 ```
 
+Morning pages for the operating teams:
+
+```sql
+select cron.schedule('growth-morning-briefs', '5 * * * *', $$select private.generate_due_morning_briefs()$$);
+```
+
 The email, WhatsApp and SMS channels are marked `failed: channel not connected` until a delivery integration exists and has been verified.
 
 ## 5. Configuring an executive
@@ -55,3 +61,5 @@ Configuration happens in the Executives tab and is owner/admin only. Set the exe
 - [ ] E: A task cannot be completed without a verified successful execution.
 - [ ] F: A Pulse executive's context contains no Noctra records.
 - [ ] G: Resending the same founder message does not start a second discussion turn.
+- [ ] H: A configured Pulse operator, run with rules written, puts drafts on the approval desk. Nothing is posted until an owner approves and records the live URL.
+- [ ] I: A Pulse operator's context contains no Noctra content, leads or outcomes.

@@ -7,6 +7,8 @@ export type BoardroomCtx = {
   isOwner: boolean;
   companies: Company[];
   agents: ExecutiveAgent[];
+  /** Operating-team agents (orchestrators and operators); kept apart from the executive roster. */
+  teamAgents: ExecutiveAgent[];
   status: Map<string, AgentStatusRow>;
   gateway: GatewayStatus | null;
   reload: () => Promise<void>;
@@ -28,7 +30,7 @@ export function companyOf(ctx: BoardroomCtx, companyId: string | null | undefine
 }
 
 export function agentOf(ctx: BoardroomCtx, agentId: string | null | undefined) {
-  return ctx.agents.find((a) => a.id === agentId);
+  return ctx.agents.find((a) => a.id === agentId) ?? ctx.teamAgents.find((a) => a.id === agentId);
 }
 
 export function statusOf(ctx: BoardroomCtx, agent: ExecutiveAgent): OperationalStatus {

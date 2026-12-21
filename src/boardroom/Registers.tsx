@@ -194,7 +194,7 @@ export function OperationsView({ ctx }: { ctx: BoardroomCtx }) {
       <table className="br-table">
         <thead><tr><th>Agent</th><th>Status</th><th>Open items</th><th>Verified</th><th>Failed</th><th>Last model activity</th><th>Last verified result</th></tr></thead>
         <tbody>
-          {ctx.agents.map((a) => { const s = ctx.status.get(a.id); return (
+          {[...ctx.agents, ...ctx.teamAgents].map((a) => { const s = ctx.status.get(a.id); return (
             <tr key={a.id}>
               <td>{a.display_name}<small className="br-block br-muted">{humanize(a.configuration_status)}</small></td>
               <td><StatusDot status={statusOf(ctx, a)} /></td>

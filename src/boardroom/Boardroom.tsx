@@ -8,14 +8,16 @@ import type { PortfolioRole } from "../lib/portfolio";
 import { ExecutiveDirectory } from "./ExecutiveDirectory";
 import { MeetingRoom } from "./MeetingRoom";
 import { MeetingsView } from "./MeetingsView";
+import { OperatingTeams } from "./OperatingTeams";
 import { ActionItemsView, ApprovalsView, DecisionsView, OperationsView } from "./Registers";
 import { Empty, errorText, fmtDateTime, humanize, Pill, statusOf, statusTone, StatusDot, type BoardroomCtx } from "./shared";
 import "./boardroom.css";
 
-export type BoardroomView = "home" | "directory" | "meetings" | "decisions" | "actions" | "operations" | "approvals";
+export type BoardroomView = "home" | "teams" | "directory" | "meetings" | "decisions" | "actions" | "operations" | "approvals";
 
 const VIEWS: { key: BoardroomView; label: string }[] = [
   { key: "home", label: "Boardroom" },
+  { key: "teams", label: "Operating teams" },
   { key: "directory", label: "Executives" },
   { key: "meetings", label: "Meetings" },
   { key: "decisions", label: "Decisions" },
@@ -67,7 +69,9 @@ export default function Boardroom({ portfolioId, userId, role }: { portfolioId: 
   }, []);
 
   const ctx: BoardroomCtx = useMemo(() => ({
-    portfolioId, userId, canAdminister, isOwner: role === "owner", companies: data.companies, agents: data.agents,
+    portfolioId, userId, canAdminister, isOwner: role === "owner", companies: data.companies,
+    agents: data.agents.filter((a) => (a.agent_kind ?? "executive") === "executive"),
+    teamAgents: data.agents.filter((a) => a.agent_kind === "orchestrator" || a.agent_kind === "operator"),
     status: data.status, gateway, reload, notify,
   }), [portfolioId, userId, canAdminister, role, data, gateway, reload, notify]);
 
@@ -104,6 +108,8 @@ export default function Boardroom({ portfolioId, userId, role }: { portfolioId: 
           onMeetExecutive={(id) => { setDirectoryAgentId(id); setView("directory"); }}
           onNavigate={setView}
           onReadNotification={async (id) => { await markNotificationRead(id).catch(() => undefined); await reload(); }} />
+      ) : view === "teams" ? (
+        <OperatingTeams ctx={ctx} role={role} />
       ) : view === "directory" ? (
         <ExecutiveDirectory ctx={ctx} initialAgentId={directoryAgentId} actions={data.actions} />
       ) : view === "meetings" ? (

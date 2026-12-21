@@ -11,6 +11,7 @@ export type ExecutiveAgent = {
   mandate: string; responsibilities: string[]; supervisor_agent_id: string | null; model_tier: string;
   max_authority_level: number; configuration_status: "unconfigured" | "configured" | "suspended" | "retired";
   availability: "available" | "unavailable"; unavailability_reason: string;
+  agent_kind: "executive" | "orchestrator" | "operator"; team_department: string | null;
 };
 
 export type AgentStatusRow = {
@@ -91,13 +92,13 @@ function client() {
   return supabase;
 }
 
-async function rows<T>(promise: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+export async function rows<T>(promise: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
   const { data, error } = await promise;
   if (error) throw error;
   return (data ?? []) as T[];
 }
 
-async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await client().rpc(fn, args);
   if (error) throw error;
   return data as T;
@@ -108,7 +109,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 export const listCompanies = (pid: string) =>
   rows<Company>(client().from("companies").select("id, code, name, company_role, infrastructure_ref, infrastructure_verification").eq("portfolio_id", pid).order("company_role").order("name"));
 export const listAgents = (pid: string) =>
-  rows<ExecutiveAgent>(client().from("executive_agents").select("id, company_id, role_key, display_name, title, department, mandate, responsibilities, supervisor_agent_id, model_tier, max_authority_level, configuration_status, availability, unavailability_reason").eq("portfolio_id", pid).order("role_key"));
+  rows<ExecutiveAgent>(client().from("executive_agents").select("id, company_id, role_key, display_name, title, department, mandate, responsibilities, supervisor_agent_id, model_tier, max_authority_level, configuration_status, availability, unavailability_reason, agent_kind, team_department").eq("portfolio_id", pid).order("role_key"));
 export const listAgentStatus = (pid: string) =>
   rows<AgentStatusRow>(client().from("agent_operational_status").select("agent_id, operational_status, last_model_activity_at, last_successful_execution_at, verified_executions, failed_executions, open_action_items").eq("portfolio_id", pid));
 export const listMeetings = (pid: string) =>

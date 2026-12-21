@@ -5,6 +5,9 @@
 //   { action: "meeting_turn", meeting_id, founder_message_id }  → orchestrate one founder prompt
 //   { action: "cancel_turn", turn_id }                          → cancel a running turn
 //   { action: "conversation_reply", conversation_id, message_id } → private executive reply
+//   { action: "operator_run", agent_id, instruction }           → one operating-team agent drafts its work
+//   { action: "team_run", company_id, department }              → every configured agent in a department
+//                                                                  ("all" = the whole 35-agent team)
 //
 // Required secrets: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
 //   ANTHROPIC_API_KEY, BOARDROOM_MODEL_ROUTINE / _STANDARD / _COMPLEX,
@@ -15,6 +18,8 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.0";
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { runConversationReply, runMeetingTurn, type MeetingStore } from "../_shared/boardroom/orchestrator.ts";
+import { MAX_CONCURRENCY } from "../_shared/boardroom/orchestrator.ts";
+import { runOperatorTask, toDrafts, type OperatorContext } from "../_shared/boardroom/operator.ts";
 import type { AgentProfile, ExecutionLedger, ModelClient, ModelConfig, ModelResult, Synthesis } from "../_shared/boardroom/types.ts";
 
 const APP_ORIGIN = Deno.env.get("APP_ORIGIN") ?? "";
@@ -140,11 +145,12 @@ function ledgerFor(admin: SupabaseClient, portfolioId: string): ExecutionLedger 
 }
 
 type AgentRow = {
+  agent_kind?: string; team_department?: string | null; company_id?: string; portfolio_id?: string;
   id: string; role_key: string; title: string; display_name: string; department: string; mandate: string;
   responsibilities: string[]; model_tier: AgentProfile["modelTier"]; max_output_tokens: number;
   configuration_status: string; availability: string; companies: { code: string; name: string };
 };
-const AGENT_SELECT = "id, role_key, title, display_name, department, mandate, responsibilities, model_tier, max_output_tokens, configuration_status, availability, companies(code, name)";
+const AGENT_SELECT = "agent_kind, team_department, company_id, portfolio_id, id, role_key, title, display_name, department, mandate, responsibilities, model_tier, max_output_tokens, configuration_status, availability, companies(code, name)";
 const toProfile = (a: AgentRow): AgentProfile => ({
   id: a.id, roleKey: a.role_key, title: a.title, displayName: a.display_name, companyCode: a.companies.code, companyName: a.companies.name,
   department: a.department, mandate: a.mandate, responsibilities: a.responsibilities ?? [], modelTier: a.model_tier, maxOutputTokens: a.max_output_tokens,
@@ -344,6 +350,61 @@ Deno.serve(async (req: Request) => {
       agent_id: agent.id, content: outcome.rendered!.slice(0, 20000), structured: outcome.value, model_run_id: outcome.runId });
     await admin.from("agent_conversations").update({ title: conv.title }).eq("id", conversationId); // touches updated_at for ordering
     return reply(req, 200, { status: "answered", run_id: outcome.runId });
+  }
+
+  // ---- operating teams: one agent, or a whole department
+  const runOperator = async (agent: AgentRow, instruction: string, cfg: ModelConfig) => {
+    const { data: context, error } = await admin.rpc("growth_operator_context", { p_agent_id: agent.id });
+    if (error || !context) return { agent: agent.title, ok: false, reason: "context_unavailable" };
+    const ctx = context as OperatorContext;
+    const outcome = await runOperatorTask({ model: anthropicClient(), ledger: ledgerFor(admin, agent.portfolio_id!), config: cfg },
+      { runId: crypto.randomUUID(), agent: toProfile(agent), context: ctx, instruction });
+    if (!outcome.ok) return { agent: agent.title, ok: false, reason: outcome.reason, run_id: outcome.runId };
+    const { drafts, dropped } = toDrafts(outcome.value, ctx, agent.title);
+    const { data: rows, error: insertError } = await admin.from("growth_content_items").insert(drafts.map((d) => ({
+      ...d, portfolio_id: agent.portfolio_id, company_id: agent.company_id, status: "drafted",
+      created_by_agent_id: agent.id, model_run_id: outcome.runId,
+    }))).select("id");
+    if (insertError) return { agent: agent.title, ok: false, reason: "draft_store_failed", run_id: outcome.runId };
+    return { agent: agent.title, ok: true, run_id: outcome.runId, drafts: rows?.length ?? 0, dropped,
+             summary: outcome.value.summary, needs_from_owner: outcome.value.needs_from_owner, data_gaps: outcome.value.data_gaps };
+  };
+
+  if (action === "operator_run") {
+    const agentId = String(body.agent_id ?? ""), instruction = String(body.instruction ?? "").slice(0, 4000);
+    if (!UUID.test(agentId)) return reply(req, 400, { error: "valid_agent_id_required" });
+    const { data: row } = await admin.from("executive_agents").select(AGENT_SELECT).eq("id", agentId).maybeSingle();
+    const agent = row as unknown as AgentRow | null;
+    if (!agent || agent.agent_kind !== "operator" || !(await requireRole(agent.portfolio_id!, ["owner", "admin", "editor"]))) {
+      return reply(req, 404, { error: "agent_not_found" });
+    }
+    if (agent.configuration_status !== "configured" || agent.availability !== "available") return reply(req, 409, { error: "agent_unavailable" });
+    if (!config) return reply(req, 503, { error: "model_gateway_not_configured", missing });
+    const result = await runOperator(agent, instruction, config);
+    return reply(req, result.ok ? 200 : 502, result as Record<string, unknown>);
+  }
+
+  if (action === "team_run") {
+    const companyId = String(body.company_id ?? ""), department = String(body.department ?? "");
+    const departments = ["research", "creative", "distribution", "nurture", "leads", "search", "analytics"];
+    if (!UUID.test(companyId) || !(department === "all" || departments.includes(department))) return reply(req, 400, { error: "valid_company_and_department_required" });
+    const { data: company } = await admin.from("companies").select("id, portfolio_id").eq("id", companyId).maybeSingle();
+    if (!company || !(await requireRole(company.portfolio_id, ["owner", "admin"]))) return reply(req, 404, { error: "company_not_found" });
+    if (!config) return reply(req, 503, { error: "model_gateway_not_configured", missing });
+    let query = admin.from("executive_agents").select(AGENT_SELECT).eq("company_id", companyId).eq("agent_kind", "operator")
+      .eq("configuration_status", "configured").eq("availability", "available");
+    if (department !== "all") query = query.eq("team_department", department);
+    const { data: rows } = await query.order("team_department").limit(35);
+    const agents = (rows ?? []) as unknown as AgentRow[];
+    if (!agents.length) return reply(req, 409, { error: "no_configured_agents" });
+    const results: Record<string, unknown>[] = [];
+    for (let i = 0; i < agents.length; i += MAX_CONCURRENCY) {
+      const batch = await Promise.all(agents.slice(i, i + MAX_CONCURRENCY).map((a) => runOperator(a, "Produce this week's work for your role.", config)));
+      results.push(...batch);
+      // Stop at the budget hard stop instead of queueing calls that will all be refused.
+      if (batch.some((r) => r.reason === "ai_budget_hard_stop")) break;
+    }
+    return reply(req, 200, { ran: results.length, succeeded: results.filter((r) => r.ok).length, results });
   }
 
   return reply(req, 400, { error: "unknown_action" });
