@@ -12,4 +12,6 @@ psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-bootstrap.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261026150000_initial_portfolio_schema.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261026151000_harden_rls_auto_enable.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261026152000_venture_stage_gates.sql
+psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221090000_executive_boardroom.sql
 psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-security.sql
+psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-boardroom.sql

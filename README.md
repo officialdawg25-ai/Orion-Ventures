@@ -13,6 +13,7 @@ The development branch includes:
 - Evidence-linked stage-review proposals with owner/admin approval before lifecycle-stage transitions.
 - PostgreSQL migrations, RLS policies, restricted grants, audit triggers and a disposable PostgreSQL authorization test suite.
 - Product, architecture, security, lifecycle, cost and operational documentation.
+- **Executive Boardroom (candidate, not deployed):** an executive roster for Orion Ventures, AI Pulse Grow and Noctra Hours, which installs every executive as unconfigured; bounded multi-agent board meetings; private executive conversations; a meeting scheduler with reminders; minutes, a decision register, action items and L1–L4 approvals; and an Agent Operations Centre. The migration, edge function and UI are tested locally. The model gateway, remote migration and deployment are not configured. See [docs/boardroom](docs/boardroom/ARCHITECTURE.md).
 
 The app does not yet implement the full portfolio roadmap. Customer acquisition, finance/ledger, operations, organization/role management, integrations, MFA policy configuration, production observability, staging deployment and disaster-recovery drills remain incomplete. The remote Supabase project and live Cloudflare Worker have not been modified by this branch.
 
@@ -67,6 +68,7 @@ Never place a Supabase `service_role` key, provider secret or privileged credent
 - [Access-control matrix](docs/security/access-control-matrix.md)
 - [Implementation roadmap](docs/roadmap/implementation-roadmap.md)
 - [Verification report](docs/quality/verification-report.md)
+- [Boardroom Phase 0 audit](docs/boardroom/PHASE_0_AUDIT.md) · [Boardroom architecture](docs/boardroom/ARCHITECTURE.md) · [Boardroom operations](docs/boardroom/OPERATIONS.md)
 
 ## Release policy
 

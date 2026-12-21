@@ -5,7 +5,7 @@ create role authenticated nologin;
 create role service_role nologin bypassrls;
 
 create schema auth;
-grant usage on schema auth to anon, authenticated;
+grant usage on schema auth to anon, authenticated, service_role;
 
 create or replace function auth.uid()
 returns uuid

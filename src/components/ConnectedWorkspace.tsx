@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity, ArrowRight, ArrowUpRight, BriefcaseBusiness, CheckCircle2, ChevronDown,
-  CircleHelp, FileText, Gauge, Layers3, LogOut, ShieldCheck, Target, Wallet,
+  CircleHelp, FileText, Gauge, Landmark, Layers3, LogOut, ShieldCheck, Target, Wallet,
 } from "lucide-react";
+import Boardroom from "../boardroom/Boardroom";
 import type { User } from "@supabase/supabase-js";
 import {
   createDecision, createEvidence, createPortfolio, createStageReview, createVenture,
@@ -12,8 +13,9 @@ import {
   type StageReviewEvidence, type Venture,
 } from "../lib/portfolio";
 
-type Section = "Overview" | "Ventures" | "Acquisition" | "Finance" | "Operations" | "Evidence & decisions";
+type Section = "Executive Boardroom" | "Overview" | "Ventures" | "Acquisition" | "Finance" | "Operations" | "Evidence & decisions";
 const nav: { label: Section; icon: typeof Gauge; note: string }[] = [
+  { label: "Executive Boardroom", icon: Landmark, note: "Board meetings, executives and governance" },
   { label: "Overview", icon: Gauge, note: "Portfolio command centre" },
   { label: "Ventures", icon: BriefcaseBusiness, note: "Registry and lifecycle" },
   { label: "Acquisition", icon: Target, note: "Customer acquisition" },
@@ -277,7 +279,7 @@ export default function ConnectedWorkspace({ user, onSignOut }: { user: User; on
 
         <section className="page-content">
           <div className="welcome-line"><span className="eyebrow">{section.toUpperCase()}</span><span className="date-note">PRIVATE WORKSPACE <span>·</span> SOURCE-LED</span></div>
-          <div className="hero-row"><div className="hero-copy"><h1>{section === "Overview" ? "Build deliberately. Allocate attention wisely." : section === "Ventures" ? "Every venture has a stage and a reason." : section === "Evidence & decisions" ? "Keep the evidence behind every important call." : section === "Acquisition" ? "Make customer acquisition measurable." : section === "Finance" ? "Separate cash, cost and commitment." : "Make execution visible and accountable."}</h1><p className="hero-description">{activePortfolio ? `Records below are loaded from the selected portfolio: ${activePortfolio.name}.` : "Create a portfolio workspace before recording ventures or decisions."}</p></div><span className="readiness-status">LIVE DATA MODE</span></div>
+          <div className="hero-row"><div className="hero-copy"><h1>{section === "Executive Boardroom" ? "Govern the group from one table." : section === "Overview" ? "Build deliberately. Allocate attention wisely." : section === "Ventures" ? "Every venture has a stage and a reason." : section === "Evidence & decisions" ? "Keep the evidence behind every important call." : section === "Acquisition" ? "Make customer acquisition measurable." : section === "Finance" ? "Separate cash, cost and commitment." : "Make execution visible and accountable."}</h1><p className="hero-description">{activePortfolio ? `Records below are loaded from the selected portfolio: ${activePortfolio.name}.` : "Create a portfolio workspace before recording ventures or decisions."}</p></div><span className="readiness-status">LIVE DATA MODE</span></div>
 
           {error && <p className="form-error page-alert" role="alert">{error}</p>}
           {notice && <p className="form-success page-alert" role="status">{notice}</p>}
@@ -295,6 +297,10 @@ export default function ConnectedWorkspace({ user, onSignOut }: { user: User; on
           ) : null}
 
           {loading && <div className="surface loading-surface" role="status">Loading records from the selected portfolio…</div>}
+
+          {activePortfolio && !loading && section === "Executive Boardroom" && (
+            <Boardroom key={activePortfolio.id} portfolioId={activePortfolio.id} userId={user.id} role={memberRole} />
+          )}
 
           {activePortfolio && !loading && section === "Overview" && (
             <>

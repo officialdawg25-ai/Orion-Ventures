@@ -60,3 +60,28 @@ The latest full workflow on the pre-lockfile commit passed typecheck, all UI tes
 No Supabase schema/data/configuration has been changed by this branch. No Cloudflare Worker has been deployed or modified. The candidate migrations must not be applied to the existing remote project until an isolated Supabase staging branch has been established, migration behavior is verified there, and the security review is complete.
 
 Do not infer that tests pass because test files or workflows exist. Record the actual run result before declaring validation complete.
+
+## Executive Boardroom (branch `claude/brave-ptolemy-wykieb`, 2026-12-21)
+
+Results observed in the build session:
+
+- `npm run typecheck`, `npm test` (25 tests, including 12 orchestrator tests and 4 boardroom UI tests) and `npm run build` all pass.
+- `.github/scripts/test-db-security.sh` passes on a freshly initialised local PostgreSQL 16 cluster. That covers the existing suite plus `test-db-boardroom.sql` (exit 0). The boardroom checks cover:
+  - company isolation;
+  - founder-speech forgery;
+  - duplicate agent turns;
+  - L3/L4 approval gates;
+  - verified-completion rules;
+  - self-verification by the service role;
+  - private-conversation isolation;
+  - reminder dispatch;
+  - budget hard stop and concurrency;
+  - browser write denial.
+- `deno check` passes for `supabase/functions/boardroom/index.ts` (Anthropic SDK 1.23.0).
+
+Not verified:
+
+- No remote Supabase project was readable from the session. The migration is **not applied** anywhere remote, and CI uses PostgreSQL 17, while the local run above was on 16.
+- The `boardroom` edge function is not deployed. No model key, model IDs, pricing or budget are configured, so **no executive has produced a live response**.
+- Acceptance scenarios A–G in `docs/boardroom/OPERATIONS.md` have not been run live.
+- The mobile and Android layout was built with responsive CSS but has not been tested in a browser.
