@@ -23,6 +23,7 @@ import { runConversationReply, runMeetingTurn, type MeetingStore } from "../_sha
 import { MAX_CONCURRENCY } from "../_shared/boardroom/orchestrator.ts";
 import { runOperatorTask, toDrafts, type OperatorContext } from "../_shared/boardroom/operator.ts";
 import { coreCycle, handleCore } from "./core.ts";
+import { parsePricing } from "../_shared/boardroom/pricing.ts";
 import type { AgentProfile, ExecutionLedger, ModelClient, ModelConfig, ModelResult, Synthesis } from "../_shared/boardroom/types.ts";
 
 const APP_ORIGIN = Deno.env.get("APP_ORIGIN") ?? "";
@@ -53,7 +54,7 @@ function loadModelConfig(): { config: ModelConfig | null; missing: string[] } {
   for (const [tier, id] of Object.entries(models)) if (!id) missing.push(`BOARDROOM_MODEL_${tier.toUpperCase()}`);
   let pricing: ModelConfig["pricing"] = {};
   try {
-    pricing = JSON.parse(Deno.env.get("BOARDROOM_PRICING_JSON") ?? "{}");
+    pricing = parsePricing(JSON.parse(Deno.env.get("BOARDROOM_PRICING_JSON") ?? "{}"));
   } catch {
     missing.push("BOARDROOM_PRICING_JSON (invalid JSON)");
   }
@@ -121,6 +122,7 @@ function ledgerFor(admin: SupabaseClient, portfolioId: string): ExecutionLedger 
   return {
     async openRun({ agentId, contextType, contextId, model, reservedUsd }) {
       const { data: reserved, error } = await admin.rpc("boardroom_reserve_budget", { p_portfolio_id: portfolioId, p_amount_usd: reservedUsd });
+      if (error) console.error("budget_reserve_error", error.message);
       if (error || reserved !== true) {
         await admin.from("agent_model_runs").insert({
           portfolio_id: portfolioId, agent_id: agentId, context_type: contextType, context_id: contextId,

@@ -81,6 +81,48 @@ jobs:
       - name: Apply migrations to disposable PostgreSQL fixture and test authorization
         run: bash .github/scripts/test-db-security.sh
 
+  core-end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20.19.0"
+
+      - name: Install PostgreSQL client, PostgREST and Deno
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          curl -sSfL -o /tmp/pgrst.tar.xz https://github.com/PostgREST/postgrest/releases/download/v13.0.4/postgrest-v13.0.4-linux-static-x86-64.tar.xz
+          sudo tar -xf /tmp/pgrst.tar.xz -C /usr/local/bin
+          npm install -g deno@2
+
+      - name: Run the intelligence core end to end against a disposable database
+        run: bash .github/scripts/test-e2e-core.sh
+
   pin-dependencies:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'docs/mpos-phase-zero-architecture' && github.event.pull_request.head.repo.full_name == github.repository
     needs: [validate, database-security]

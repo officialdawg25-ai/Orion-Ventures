@@ -24,6 +24,8 @@ export type CoreAlert = {
 };
 export type CoreMemory = { id: string; kind: string; title: string; body: string; sensitivity: string; subsidiary_id: string | null; updated_at: string };
 export type CoreContext = {
+  /** True when a model gateway is configured, so records-only answers do not claim otherwise. */
+  modelConfigured?: boolean;
   generated_at: string;
   portfolio: { id: string; name: string } | null;
   role: string;
@@ -303,8 +305,8 @@ export function answerFromRecords(route: Route, ctx: CoreContext, message: strin
         lines.push("I have nothing in corporate memory that matches.");
       }
       if (route.intent !== "recall") {
-        lines.push(`${ctx.memory.length ? "" : "I have no records that answer this. "}Analysis beyond Orion's records needs the model gateway, which is not configured, so I will not guess.`);
-        uncertainties.push("Model gateway not configured.");
+        lines.push(`${ctx.memory.length ? "" : "I have no records that answer this. "}${ctx.modelConfigured ? "No analysis was produced, so I will not guess beyond Orion's records." : "Analysis beyond Orion's records needs the model gateway, which is not configured, so I will not guess."}`);
+        if (!ctx.modelConfigured) uncertainties.push("Model gateway not configured.");
       }
       if (route.intent === "legal") lines.push("When analysis is available it is AI-generated, not legal advice; a qualified lawyer must review anything you rely on.");
       break;

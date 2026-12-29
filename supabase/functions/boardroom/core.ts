@@ -133,7 +133,7 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
   const refs: SubsidiaryRef[] = ctx.subsidiaries.map((s) => ({ code: s.code, name: s.name, aliases: s.aliases, is_holding: s.is_holding }));
   const r = route(message, refs, focus);
 
-  let answer: CoreAnswer = answerFromRecords(r, ctx, message);
+  let answer: CoreAnswer = answerFromRecords(r, { ...ctx, modelConfigured: Boolean(d.config) }, message);
   let answeredFrom: "records" | "model" | "refused" | "failed" = "records";
   let runId: string | null = null;
 
