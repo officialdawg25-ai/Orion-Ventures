@@ -8,6 +8,8 @@
 //   { action: "operator_run", agent_id, instruction }           → one operating-team agent drafts its work
 //   { action: "team_run", company_id, department }              → every configured agent in a department
 //                                                                  ("all" = the whole 35-agent team)
+//   core_message, core_probe, core_create_task, core_suspend_agents → the Orion intelligence core (see core.ts)
+//   System: header x-orion-cron: <ORION_CORE_CRON_SECRET>, { action: "core_cycle" } → probes, scans, briefings
 //
 // Required secrets: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
 //   ANTHROPIC_API_KEY, BOARDROOM_MODEL_ROUTINE / _STANDARD / _COMPLEX,
@@ -20,6 +22,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { runConversationReply, runMeetingTurn, type MeetingStore } from "../_shared/boardroom/orchestrator.ts";
 import { MAX_CONCURRENCY } from "../_shared/boardroom/orchestrator.ts";
 import { runOperatorTask, toDrafts, type OperatorContext } from "../_shared/boardroom/operator.ts";
+import { coreCycle, handleCore } from "./core.ts";
 import type { AgentProfile, ExecutionLedger, ModelClient, ModelConfig, ModelResult, Synthesis } from "../_shared/boardroom/types.ts";
 
 const APP_ORIGIN = Deno.env.get("APP_ORIGIN") ?? "";
@@ -167,6 +170,15 @@ Deno.serve(async (req: Request) => {
   if (!auth?.startsWith("Bearer ")) return reply(req, 401, { error: "authentication_required" });
   const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anon || !service) return reply(req, 503, { error: "server_configuration_incomplete" });
+
+  // Scheduled system cycle (pg_cron + pg_net). A dedicated secret, never a user's session.
+  const cronSecret = Deno.env.get("ORION_CORE_CRON_SECRET") ?? "";
+  const cronHeader = req.headers.get("x-orion-cron");
+  if (cronHeader !== null) {
+    if (cronSecret.length < 32 || !timingSafeEqual(cronHeader, cronSecret)) return reply(req, 401, { error: "invalid_system_credential" });
+    const admin = createClient(url, service, { auth: { persistSession: false } });
+    return reply(req, 200, await coreCycle(admin));
+  }
 
   const token = auth.slice(7);
   const userClient = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
@@ -407,5 +419,20 @@ Deno.serve(async (req: Request) => {
     return reply(req, 200, { ran: results.length, succeeded: results.filter((r) => r.ok).length, results });
   }
 
+  if (action.startsWith("core_")) {
+    const result = await handleCore(action, body, {
+      admin, userClient, userId, requireRole, config,
+      model: anthropicClient, ledger: (pid: string) => ledgerFor(admin, pid),
+    });
+    if (result) return reply(req, result.status, result.body);
+  }
+
   return reply(req, 400, { error: "unknown_action" });
 });
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}

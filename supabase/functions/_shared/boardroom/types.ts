@@ -54,7 +54,7 @@ export type ModelConfig = {
 
 export type RunStatus = "succeeded" | "failed" | "timed_out" | "budget_blocked" | "cancelled";
 
-export type ContextType = "conversation" | "meeting" | "task" | "coordinator" | "operator";
+export type ContextType = "conversation" | "meeting" | "task" | "coordinator" | "operator" | "core";
 
 export interface ExecutionLedger {
   /** Reserves budget and opens a model-run record. Returns null when the budget hard stop blocks the call. */

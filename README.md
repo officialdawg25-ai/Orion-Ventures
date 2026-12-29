@@ -14,6 +14,7 @@ The development branch includes:
 - PostgreSQL migrations, RLS policies, restricted grants, audit triggers and a disposable PostgreSQL authorization test suite.
 - Product, architecture, security, lifecycle, cost and operational documentation.
 - **Executive Boardroom (candidate, not deployed):** an executive roster for Orion Ventures, AI Pulse Grow and Noctra Hours, which installs every executive as unconfigured; bounded multi-agent board meetings; private executive conversations; a meeting scheduler with reminders; minutes, a decision register, action items and L1–L4 approvals; and an Agent Operations Centre. The migration, edge function and UI are tested locally. The model gateway, remote migration and deployment are not configured. See [docs/boardroom](docs/boardroom/ARCHITECTURE.md).
+- **Orion intelligence core (candidate, not deployed):** a Command Centre that serves as the founder's single point of contact across the eight subsidiaries. It routes each question to the right group executive, including the new Group CTO and Communications executives. It answers from records with evidence and states what it cannot confirm. It monitors subsidiary health with deduplicated alerts, writes daily, weekly and monthly briefings, and keeps a corporate memory with sensitivity levels. It supports browser voice with a text fallback, and L1–L3 autonomy, where every consequential action waits for approval. Financial data and the model gateway are not connected. See [docs/core](docs/core/ARCHITECTURE.md).
 - **Operating teams (candidate, not deployed):** a one-person growth team for each company. Each team has an orchestrator and 35 agents in seven departments, rules written once, an approval desk, an analytics loop that feeds next week's plan, interrupts, and a 07:00 morning page. Every agent installs unconfigured and every tool as not connected. Agents only draft. See [docs/boardroom/OPERATING_TEAMS.md](docs/boardroom/OPERATING_TEAMS.md).
 
 The app does not yet implement the full portfolio roadmap. Customer acquisition, finance/ledger, operations, organization/role management, integrations, MFA policy configuration, production observability, staging deployment and disaster-recovery drills remain incomplete. The remote Supabase project and live Cloudflare Worker have not been modified by this branch.
@@ -69,6 +70,7 @@ Never place a Supabase `service_role` key, provider secret or privileged credent
 - [Access-control matrix](docs/security/access-control-matrix.md)
 - [Implementation roadmap](docs/roadmap/implementation-roadmap.md)
 - [Verification report](docs/quality/verification-report.md)
+- [Intelligence core Phase 0 audit](docs/core/PHASE_0_AUDIT.md) · [Core architecture](docs/core/ARCHITECTURE.md) · [Core capability classification](docs/core/CAPABILITIES.md)
 - [Boardroom Phase 0 audit](docs/boardroom/PHASE_0_AUDIT.md) · [Boardroom architecture](docs/boardroom/ARCHITECTURE.md) · [Boardroom operations](docs/boardroom/OPERATIONS.md) · [Operating teams](docs/boardroom/OPERATING_TEAMS.md)
 
 ## Release policy

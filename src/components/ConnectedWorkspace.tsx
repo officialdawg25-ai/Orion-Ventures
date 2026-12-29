@@ -4,6 +4,7 @@ import {
   CircleHelp, FileText, Gauge, Landmark, Layers3, LogOut, ShieldCheck, Target, Wallet,
 } from "lucide-react";
 import Boardroom from "../boardroom/Boardroom";
+import CommandCentre from "../core/CommandCentre";
 import type { User } from "@supabase/supabase-js";
 import {
   createDecision, createEvidence, createPortfolio, createStageReview, createVenture,
@@ -13,8 +14,9 @@ import {
   type StageReviewEvidence, type Venture,
 } from "../lib/portfolio";
 
-type Section = "Executive Boardroom" | "Overview" | "Ventures" | "Acquisition" | "Finance" | "Operations" | "Evidence & decisions";
+type Section = "Command Centre" | "Executive Boardroom" | "Overview" | "Ventures" | "Acquisition" | "Finance" | "Operations" | "Evidence & decisions";
 const nav: { label: Section; icon: typeof Gauge; note: string }[] = [
+  { label: "Command Centre", icon: Activity, note: "Executive intelligence across the group" },
   { label: "Executive Boardroom", icon: Landmark, note: "Board meetings, executives and governance" },
   { label: "Overview", icon: Gauge, note: "Portfolio command centre" },
   { label: "Ventures", icon: BriefcaseBusiness, note: "Registry and lifecycle" },
@@ -297,6 +299,10 @@ export default function ConnectedWorkspace({ user, onSignOut }: { user: User; on
           ) : null}
 
           {loading && <div className="surface loading-surface" role="status">Loading records from the selected portfolio…</div>}
+
+          {activePortfolio && !loading && section === "Command Centre" && (
+            <CommandCentre key={activePortfolio.id} portfolioId={activePortfolio.id} userId={user.id} role={memberRole} />
+          )}
 
           {activePortfolio && !loading && section === "Executive Boardroom" && (
             <Boardroom key={activePortfolio.id} portfolioId={activePortfolio.id} userId={user.id} role={memberRole} />
