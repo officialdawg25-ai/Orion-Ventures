@@ -85,10 +85,15 @@ class MainActivity : ComponentActivity() {
         web.loadUrl(HOME)
     }
 
-    override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime() }
-    /** Camera and microphone stop as soon as JARVIS is off the screen. */
-    override fun onStop() { super.onStop(); if (::web.isInitialized) { speaker.hush(); web.evaluateJavascript("window.__jarvis&&window.__jarvis.away(true)") { if (!isDestroyed && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) web.onPause() } } }
-    override fun onStart() { super.onStart(); if (::web.isInitialized) { web.onResume(); run("window.__jarvis&&window.__jarvis.away(false)") } }
+    /**
+     * Camera and microphone stop as soon as another app takes the screen. Android sends onStop only when that app has settled,
+     * which can take seconds, so onPause counts. Not counted: our own permission question, and split screen, where JARVIS stays visible.
+     */
+    override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime(); if (asking == null && !isInMultiWindowMode) away(true) }
+    override fun onResume() { super.onResume(); away(false) }
+    override fun onStop() { super.onStop(); away(true); if (::web.isInitialized) web.onPause() }
+    override fun onStart() { super.onStart(); if (::web.isInitialized) web.onResume() }
+    private fun away(on: Boolean) { if (!::web.isInitialized) return; if (on) speaker.hush(); run("window.__jarvis&&window.__jarvis.away($on)") }
     override fun onDestroy() {
         super.onDestroy()
         if (::web.isInitialized) { web.destroy(); phone.close(); speaker.close() }

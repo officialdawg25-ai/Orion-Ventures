@@ -17,10 +17,14 @@ done; echo "Android is up."
 adb shell settings put global window_animation_scale 0; adb shell input keyevent 82; adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 apk=android/app/build/outputs/apk
 adb install -r -g "$apk/debug/app-debug.apk"; adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"; adb logcat -c
-timeout 480 adb shell am instrument -w -r ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || {
-  echo "STUCK. What the app is doing:"; adb root > /dev/null; sleep 3; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; adb logcat -d | grep -E "ANR in|Input dispatching|am_anr|JarvisTest|Jarvis  :" | tail -20
-  adb shell 'debuggerd -j $(pidof ventures.orion.jarvis)' | grep -vE "^\s+(native|\|)" | awk '/^"(main|Instr|speech|pool|AndroidJUnit|Chrome_|CrRenderer|Camera)/{p=1} /^$/{p=0} p' | head -160
+stuck() {
+  echo "STUCK. What the app is doing:"; adb logcat -d -s JarvisTest | tail -4; adb root > /dev/null; sleep 3; timeout 20 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true; adb logcat -d | grep -E "ANR in|Input dispatching" | tail -5 || true
+  timeout 60 adb shell 'debuggerd -j $(pidof ventures.orion.jarvis)' | grep -vE "^\s+(native|\|)" | awk '/^"(main|Instr|speech|pool)/{p=1} /^$/{p=0} p' | head -120; adb shell uptime; exit 1
 }
+run() { local limit=$1 file=$2; shift 2; timeout "$limit" adb shell am instrument -w -r "$@" ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner > "$file" || { grep "test=" "$file" | tail -1; stuck; }; }
+run 480 "$out/tests.txt"; grep -vE "STATUS: (id|numtests|current|class|stream)=" "$out/tests.txt"
+# The camera desk is the heaviest screen, so it is opened and closed several times.
+for i in 1 2 3 4 5; do run 120 "$out/again.txt" -e again 1 -e class ventures.orion.jarvis.AppTest#h_seesThroughTheCamera; grep -q "^OK (" "$out/again.txt" && echo "camera again $i: ok" || { cat "$out/again.txt"; exit 1; }; done
 adb logcat -d -s JarvisTest Jarvis | sed 's/^/LOG /' | tee "$out/notes.txt"
 adb pull /sdcard/Android/data/ventures.orion.jarvis/files "$out/screens" || true
 grep -q "^OK (" "$out/tests.txt" || { adb logcat -d | grep -E "AndroidRuntime|chromium|DEBUG" | tail -60; exit 1; }

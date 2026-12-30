@@ -4,8 +4,8 @@ A hands-free assistant. Speak to it, or use your hands in front of the camera, a
 
 | Version | Get it | What it controls |
 |---|---|---|
-| Android 8 or newer | [Orion-JARVIS.apk](https://github.com/officialdawg25-ai/Orion-Ventures/releases/download/jarvis-v0.2.0/Orion-JARVIS.apk) | The phone: volume, brightness, flashlight, apps, music, timers, alarms, settings pages |
-| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/download/jarvis-v0.2.0/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects |
+| Android 8 or newer | [Orion-JARVIS.apk](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS.apk) | The phone: volume, brightness, flashlight, apps, music, timers, alarms, settings pages |
+| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects |
 | Web page | `/jarvis/` on the Orion Ventures site | Itself only. A browser does not let a page control the device |
 
 In the apps, speech and hand tracking run on your own device. On the web page hand tracking does too, but speech goes through your browser's speech service.

@@ -1,7 +1,7 @@
 {
   "name": "orion-jarvis",
   "productName": "Orion JARVIS",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Hands-free desktop assistant: hand tracking, voice and authorised computer control",
   "author": "Orion Ventures",
