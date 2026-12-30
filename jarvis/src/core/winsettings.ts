@@ -1,0 +1,16 @@
+/** The Windows settings pages the assistant can open. The addresses are fixed: nothing spoken becomes part of one. */
+export const WINDOWS_PAGES = {
+  all: ["ms-settings:", "Windows settings"], display: ["ms-settings:display", "display settings"], "night light": ["ms-settings:nightlight", "night light settings"], sound: ["ms-settings:sound", "sound settings"], notifications: ["ms-settings:notifications", "notification settings"],
+  focus: ["ms-settings:quiethours", "focus settings"], power: ["ms-settings:powersleep", "power and sleep settings"], battery: ["ms-settings:batterysaver", "battery settings"], storage: ["ms-settings:storagesense", "storage settings"], bluetooth: ["ms-settings:bluetooth", "Bluetooth settings"],
+  printers: ["ms-settings:printers", "printer settings"], mouse: ["ms-settings:mousetouchpad", "mouse settings"], keyboard: ["ms-settings:easeofaccess-keyboard", "keyboard settings"], camera: ["ms-settings:privacy-webcam", "camera privacy settings"], microphone: ["ms-settings:privacy-microphone", "microphone privacy settings"],
+  network: ["ms-settings:network-status", "network settings"], wifi: ["ms-settings:network-wifi", "Wi-Fi settings"], vpn: ["ms-settings:network-vpn", "VPN settings"], airplane: ["ms-settings:network-airplanemode", "aeroplane mode settings"], background: ["ms-settings:personalization-background", "background settings"],
+  colours: ["ms-settings:colors", "colour settings"], "lock screen": ["ms-settings:lockscreen", "lock screen settings"], taskbar: ["ms-settings:taskbar", "taskbar settings"], apps: ["ms-settings:appsfeatures", "installed apps"], "default apps": ["ms-settings:defaultapps", "default app settings"], startup: ["ms-settings:startupapps", "start-up app settings"],
+  accounts: ["ms-settings:yourinfo", "account settings"], date: ["ms-settings:dateandtime", "date and time settings"], language: ["ms-settings:regionlanguage", "language settings"], update: ["ms-settings:windowsupdate", "Windows Update"], about: ["ms-settings:about", "information about this computer"],
+} as const;
+export type WindowsPage = keyof typeof WINDOWS_PAGES;
+const WORDS: [RegExp, WindowsPage][] = [
+  [/night ?light/, "night light"], [/lock ?screen/, "lock screen"], [/default apps?/, "default apps"], [/start ?up/, "startup"], [/wi-?fi|wireless/, "wifi"], [/(?:air|aero)\w*plane|flight/, "airplane"], [/notification/, "notifications"], [/focus|do not disturb/, "focus"], [/power|sleep/, "power"], [/battery/, "battery"], [/storage|disk/, "storage"],
+  [/bluetooth/, "bluetooth"], [/printer|scanner/, "printers"], [/mouse|touchpad/, "mouse"], [/keyboard/, "keyboard"], [/camera|webcam/, "camera"], [/microphone|mic\b/, "microphone"], [/vpn/, "vpn"], [/network|internet|ethernet/, "network"], [/background|wallpaper/, "background"], [/colou?rs?|dark mode|theme/, "colours"], [/task ?bar/, "taskbar"],
+  [/apps?\b|programs?/, "apps"], [/account|user/, "accounts"], [/date|time|clock/, "date"], [/language|region/, "language"], [/update/, "update"], [/about|system info/, "about"], [/display|screen|resolution|monitor/, "display"], [/sound|audio|speaker/, "sound"],
+];
+export const windowsPage = (s: string): WindowsPage | null => WORDS.find(([r]) => r.test(s))?.[1] ?? null;

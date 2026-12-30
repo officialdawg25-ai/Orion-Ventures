@@ -1,5 +1,5 @@
 // File access, limited to the user's own document folders and the project folders they configured.
-import { readdir, realpath, rename, stat, readFile } from "node:fs/promises";
+import { constants, copyFile, mkdir, readdir, realpath, rename, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { norm, similarity } from "../core/match";
 
@@ -59,8 +59,26 @@ export class Files {
     if (await stat(target).then(() => true, () => false)) throw new Error("a file with that name is already there");
     await rename(src, target); return target;
   }
+  private async free(p: string) { if (await stat(p).then(() => true, () => false)) throw new Error("something with that name is already there"); return p; }
+  async copy(from: string, toFolder: string): Promise<string> {
+    const src = await this.guard(from); if ((await stat(src)).isDirectory()) throw new Error("I only copy single files");
+    const dest = this.folder(toFolder); if (!dest) throw new Error("I don't know that destination folder"); const target = await this.free(path.join(dest, path.basename(src)));
+    await copyFile(src, target, constants.COPYFILE_EXCL); return target;
+  }
+  async makeFolder(name: string, inFolder: string): Promise<string> {
+    const dest = this.folder(inFolder); if (!dest || inFolder === "home") throw new Error("I don't know that folder"); const target = await this.free(path.join(dest, plainName(name))); await mkdir(target); return target;
+  }
+  /** The kind of file never changes, so a document can't be turned into a program. */
+  async renameTo(from: string, name: string): Promise<string> {
+    const src = await this.guard(from), ext = (await stat(src)).isDirectory() ? "" : path.extname(src); let n = plainName(name); if (ext && n.toLowerCase().endsWith(ext.toLowerCase())) n = n.slice(0, -ext.length);
+    const target = await this.free(path.join(path.dirname(src), plainName(n) + ext)); await rename(src, target); return target;
+  }
 }
 
+/** A name and nothing else: no folders, no hidden or reserved names. */
+export function plainName(n: string): string {
+  const s = n.trim().replace(/[. ]+$/, ""); if (!s || s.length > 120 || /[\\/:*?"<>|\x00-\x1f]/.test(s) || s.startsWith(".") || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s)) throw new Error("that name isn't allowed"); return s;
+}
 export type Project = { name: string; path: string; remote: string | null; scripts: Record<string, string> };
 export async function findProjects(roots: string[], configured: { name: string; path: string }[]): Promise<Project[]> {
   const dirs = new Map<string, string>(configured.map((c) => [c.path, c.name]));

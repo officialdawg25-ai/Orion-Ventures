@@ -1,0 +1,49 @@
+homeassistant: { name: Test, unit_system: metric, time_zone: UTC }
+http: { server_host: 127.0.0.1, server_port: 8124 }
+api:
+input_boolean:
+  lamp: { name: raw lamp }
+  plug: { name: raw plug }
+  blind: { name: raw blind }
+input_number:
+  bright: { name: raw level, min: 0, max: 255, initial: 0 }
+  temp: { name: raw temp, min: 5, max: 30, initial: 19 }
+template:
+  - light:
+      - name: Kitchen light
+        unique_id: kl
+        state: "{{ is_state('input_boolean.lamp','on') }}"
+        level: "{{ states('input_number.bright')|int(0) }}"
+        turn_on: [{ action: input_boolean.turn_on, target: { entity_id: input_boolean.lamp } }]
+        turn_off: [{ action: input_boolean.turn_off, target: { entity_id: input_boolean.lamp } }]
+        set_level: [{ action: input_number.set_value, target: { entity_id: input_number.bright }, data: { value: "{{ brightness }}" } }, { action: input_boolean.turn_on, target: { entity_id: input_boolean.lamp } }]
+  - switch:
+      - name: Heater plug
+        unique_id: hp
+        state: "{{ is_state('input_boolean.plug','on') }}"
+        turn_on: [{ action: input_boolean.turn_on, target: { entity_id: input_boolean.plug } }]
+        turn_off: [{ action: input_boolean.turn_off, target: { entity_id: input_boolean.plug } }]
+  - cover:
+      - name: Bedroom blinds
+        unique_id: bb
+        state: "{{ is_state('input_boolean.blind','on') }}"
+        open_cover: [{ action: input_boolean.turn_on, target: { entity_id: input_boolean.blind } }]
+        close_cover: [{ action: input_boolean.turn_off, target: { entity_id: input_boolean.blind } }]
+  - button:
+      - name: Start print
+        unique_id: sp
+        press: [{ action: input_boolean.turn_on, target: { entity_id: input_boolean.plug } }]
+  - sensor:
+      - name: Living room temperature
+        unique_id: lt
+        unit_of_measurement: "°C"
+        state: "21.5"
+  - lock:
+      - name: Front door
+        unique_id: fd
+        state: "locked"
+        lock: []
+        unlock: [{ action: input_boolean.turn_on, target: { entity_id: input_boolean.plug } }]
+scene:
+  - name: Movie night
+    entities: { input_boolean.lamp: "off" }

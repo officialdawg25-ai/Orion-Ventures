@@ -9,5 +9,5 @@ it("stays within its budget", async () => {
   await d.hear("open the holo desk"); await until(() => d.state((s) => s.camera === "on"), 15000); await sleep(3000); const tracking = await over(10000); const v = await d.state((s) => s.vision) as any, lat = await d.page.evaluate(() => (window as any).__t.live.latencyMs); await sleep(6000); const later = await over(6000);
   await d.page.locator("button.sensor", { hasText: "Camera" }).click(); await d.page.evaluate(() => window.jarvis.hide()); await sleep(17000); const hidden = await over(6000);
   process.stderr.write(JSON.stringify({ idle, listening, tracking, later, hidden, fps: v.fps, inferMs: v.inferMs, frameToCursorMs: Math.round(lat), delegate: v.delegate }) + "\n");
-  expect(tracking.mb).toBeLessThan(1400); expect(later.mb - tracking.mb).toBeLessThan(80); expect(hidden.cores).toBeLessThan(0.6); expect(hidden.mb).toBeLessThan(tracking.mb - 150);
+  expect(tracking.mb).toBeLessThan(1500); /* just after the start */ expect(later.mb).toBeLessThan(1400); expect(later.mb - tracking.mb).toBeLessThan(80); expect(hidden.cores).toBeLessThan(0.6); expect(hidden.mb).toBeLessThan(tracking.mb - 150);
 }, 90000);

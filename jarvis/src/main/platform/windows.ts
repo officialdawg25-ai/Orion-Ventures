@@ -37,7 +37,7 @@ export class WindowsHost implements Host {
   apps() { return this.call<AppInfo[]>("apps"); } async launch(id: string, args: string[] = []) { await this.call("launch", { id, args }); }
   processes() { return this.call<ProcessInfo[]>("processes"); } power() { return this.call<PowerInfo>("power"); } events() { return this.call<SystemEvent[]>("events"); }
   async screenshot(path: string) { await this.call("screenshot", { path }); } async key(key: KeyName) { await this.call("key", { key }); } async typeText(text: string) { await this.call("text", { text }); }
-  async media(action: MediaAction) { await this.call("media", { action }); } async powerAction(action: PowerAction) { await this.call("power.do", { action }); }
+  async media(action: MediaAction) { await this.call("media", { action }); } playing() { return this.call<boolean | null>("playing"); } async powerAction(action: PowerAction) { await this.call("power.do", { action }); }
   private fast(s: string) { this.p?.stdin.write(`${s}\n`); }
   pointer(x: number, y: number) { this.fast(`p ${x.toFixed(5)} ${y.toFixed(5)}`); } button(d: boolean) { this.fast(`b ${d ? 1 : 0}`); } wheel(dx: number, dy: number) { this.fast(`w ${Math.round(dx)} ${Math.round(dy)}`); }
   dispose() { this.stopped = true; this.p?.stdin.end(); }

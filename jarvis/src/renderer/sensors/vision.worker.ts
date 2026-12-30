@@ -1,6 +1,7 @@
 // Hand tracking off the main thread. Frames are read, measured and closed here; none is stored or sent anywhere.
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import type { RawHand } from "../../core/hand";
+import { motion } from "../../core/presence";
 
 export type VisionIn = { t: "start"; stream: ReadableStream<VideoFrame> | null; delegate: "auto" | "GPU" | "CPU"; maxFps: number; presence: boolean } | { t: "frame"; b: ImageBitmap } | { t: "stop" } | { t: "config"; maxFps: number; presence: boolean };
 export type VisionOut =
@@ -37,9 +38,9 @@ async function ensure(d: typeof want) {
 const fit = new OffscreenCanvas(2, 2), fctx = fit.getContext("2d", { alpha: false, willReadFrequently: true })!;
 function shrink(f: Pic, w: number, h: number) { const k = Math.min(1, 480 / w), W = Math.round(w * k), H = Math.round(h * k); if (fit.width !== W || fit.height !== H) { fit.width = W; fit.height = H; } fctx.drawImage(f, 0, 0, W, H); return fctx.getImageData(0, 0, W, H); }
 function look(f: Pic) {
-  sctx.drawImage(f, 0, 0, 32, 24); const d = sctx.getImageData(0, 0, 32, 24).data; let lum = 0, diff = 0; const g = new Uint8ClampedArray(768);
-  for (let i = 0; i < 768; i++) { g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11; lum += g[i]; if (prev && Math.abs(g[i] - prev[i]) > 18) diff++; }
-  prev = g; return { lum: lum / 768, motion: diff / 768 };
+  sctx.drawImage(f, 0, 0, 32, 24); const d = sctx.getImageData(0, 0, 32, 24).data; let lum = 0; const g = new Uint8ClampedArray(768);
+  for (let i = 0; i < 768; i++) { g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11; lum += g[i]; }
+  const m = presence && prev ? motion(g, prev) : 0; prev = g; return { lum: lum / 768, motion: m };
 }
 
 type Pic = VideoFrame | ImageBitmap; type Source = { read(): Promise<{ done: boolean; value?: Pic }>; cancel(): Promise<void> };
@@ -47,7 +48,7 @@ type Pic = VideoFrame | ImageBitmap; type Source = { read(): Promise<{ done: boo
 let give: ((b: ImageBitmap | null) => void) | null = null, first: ImageBitmap | null = null;
 const posted = (): Source => ({ read: () => { if (first) { const b = first; first = null; return Promise.resolve({ done: false, value: b }); } post({ t: "next" }); return new Promise((res) => { give = (b) => { give = null; res(b ? { done: false, value: b } : { done: true }); }; }); }, cancel: async () => {} });
 async function loop(r: Source, id: number) {
-  let last = 0, lastHand = performance.now(), ts = 2, infer = 20, n = 0, since = performance.now(), looked = 0, dark = false, motion = 0, fails = 0;
+  let last = 0, lastHand = performance.now(), ts = 2, infer = 20, n = 0, since = performance.now(), looked = 0, dark = false, moved = 0, fails = 0;
   try {
     for (;;) {
       const { done, value: f } = await r.read(); if (done || !f) break;
@@ -58,7 +59,7 @@ async function loop(r: Source, id: number) {
       if (now - last < gap) { f.close(); continue; }
       last = now;
       try {
-        if (now - looked > 500) { const m = look(f); dark = m.lum < 34; motion = presence ? m.motion : 0; looked = now; }
+        if (now - looked > 500) { const m = look(f); dark = m.lum < 34; moved = Math.max(moved, m.motion); looked = now; }
         const w = "displayWidth" in f ? f.displayWidth : f.width, h = "displayHeight" in f ? f.displayHeight : f.height; ts = Math.max(ts + 1, Math.round(now));
         const res = lm!.detectForVideo(delegate === "CPU" ? shrink(f, w, h) : (f as unknown as HTMLVideoElement), ts); fails = 0;
         const ms = performance.now() - now; infer = infer * 0.9 + ms * 0.1; n++;
@@ -69,7 +70,7 @@ async function loop(r: Source, id: number) {
         if (hands.length) lastHand = now;
         post({ t: "hands", hands, aspect: w / h, at: now + performance.timeOrigin, inferMs: ms });
       } catch (e) { if (++fails > 5) { if (delegate === "GPU") { lm?.close(); lm = null; want = "auto"; await ensure("CPU"); fails = 0; } else throw e; } } finally { f.close(); }
-      if (now - since > 1000) { post({ t: "stats", fps: Math.round((n * 1000) / (now - since)), inferMs: Math.round(infer * 10) / 10, dark, motion, delegate }); n = 0; since = now; }
+      if (now - since > 1000) { post({ t: "stats", fps: Math.round((n * 1000) / (now - since)), inferMs: Math.round(infer * 10) / 10, dark, motion: moved, delegate }); moved = 0; n = 0; since = now; }
     }
   } catch (e) { post({ t: "error", message: e instanceof Error ? e.message : String(e) }); } finally { r.cancel().catch(() => {}); prev = null; }
 }

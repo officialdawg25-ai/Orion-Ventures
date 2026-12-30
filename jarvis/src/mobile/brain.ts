@@ -60,6 +60,7 @@ export function createBridge(p: Parts): Bridge {
       if (!p.ai) return { ok: false, message: "AI conversation isn't available here." }; if (k !== null && !/^sk-ant-[\w-]{20,}$/.test(k.trim())) return { ok: false, message: "That doesn't look like a Claude API key. It starts with sk-ant-." };
       const r = await p.ai.setKey(k?.trim() ?? null); if (r.ok) ai = k === null ? null : await p.ai.make(engine, () => settings.ai); return r;
     },
+    setKey: async () => ({ ok: false, message: "That is for the Windows version." }), arrived: async () => assistant.arrived(),
     run: (t, a, s) => assistant.run(t, a, s === "gesture" ? "gesture" : "ui"), hear: (t) => assistant.hear(t, "ui"), approve: async (v) => assistant.approve(v), reject: async () => assistant.reject(),
     audit: async () => ({ verify: await audit.verify(), entries: audit.recent(120) }), hide: async () => p.hide?.(), desktopPointer: async () => false, pickFolder: async () => null, appIcons: async () => (await p.device.native?.apps()) ?? [],
     audio(s) { if (away) return; if (settings.clap.enabled && clap.push(s) && !talking) push({ ch: "clap", v: null }); speech.audio?.(s); },

@@ -5,13 +5,15 @@ import path from "node:path";
 import { ActionEngine } from "../core/engine";
 import type { Host } from "../core/host";
 import type { UiCommand } from "../core/intents";
-import type { Boot, Overlay, Pointer, Push, SelfTest, SensorState, SpeechState } from "../core/ipc";
+import type { Boot, KeyName, Overlay, Pointer, Push, SelfTest, SensorState, SpeechState } from "../core/ipc";
 import { loadSettings, Settings } from "../core/settings";
 import type { SpeechOut } from "../speech/worker";
 import { Ai } from "./ai";
 import { Assistant } from "./assistant";
 import { Audit } from "./audit";
+import { Devices, homeUrl } from "./devices";
 import { Files } from "./files";
+import { GitHub, latest, newer } from "./github";
 import { Telemetry } from "./telemetry";
 import { buildTools } from "./tools";
 import { LinuxHost } from "./platform/linux";
@@ -50,6 +52,14 @@ function loadKey(): string | null {
   if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
   try { return safeStorage.decryptString(fs.readFileSync(keyFile())); } catch { return null; }
 }
+
+/** Keys for other services. As with the AI key, they are encrypted for this Windows account and never reach the interface. */
+const keyShape: Record<KeyName, RegExp> = { github: /^(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})$/, home: /^[\w-]+\.[\w-]+\.[\w-]+$/ };
+const secrets: Partial<Record<KeyName, string>> = {}, secretFile = (n: KeyName) => data(`${n}-key.bin`);
+function loadSecrets() { for (const n of ["github", "home"] as const) try { secrets[n] = safeStorage.decryptString(fs.readFileSync(secretFile(n))); } catch { delete secrets[n]; } }
+const GITHUB = (!app.isPackaged && process.env.JARVIS_GITHUB) || undefined;
+const devices = new Devices(() => ({ url: settings.homeUrl, token: secrets.home ?? null }));
+async function checkUpdate() { const v = await latest(GITHUB); return v && { ...v, newer: newer(v.version, app.getVersion()) }; }
 
 // ---- windows -------------------------------------------------------------------------------------------------
 const webPreferences = () => ({ preload: path.join(root, "preload", "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: false });
@@ -135,8 +145,11 @@ function init() {
   const guesses = ["Projects", "projects", "dev", "code", "source/repos", "repos", "Documents/GitHub", "GitHub"].map((x) => path.join(home, x));
   const projectRoots = () => [...new Set([...settings.projectRoots, ...guesses])].filter((p) => fs.existsSync(p));
   const files = new Files({ documents: dir("documents"), desktop: dir("desktop"), downloads: dir("downloads"), pictures: dir("pictures"), music: dir("music"), videos: dir("videos"), home }, () => [...projectRoots(), ...settings.projects.map((p) => p.path)]);
-  built = buildTools({ host, files, telemetry, settings: () => settings, openPath: (p) => shell.openPath(p), openUrl: async (u) => { if (!u.startsWith("https://")) throw new Error("only https addresses can be opened"); await shell.openExternal(u); }, trash: (p) => shell.trashItem(p), screenshotDir: path.join(dir("pictures"), "Orion JARVIS"), projectRoots, ownPid: process.pid });
+  built = buildTools({ host, files, telemetry, settings: () => settings, openPath: (p) => shell.openPath(p), openUrl: async (u) => { if (!u.startsWith("https://")) throw new Error("only https addresses can be opened"); await shell.openExternal(u); }, trash: (p) => shell.trashItem(p), screenshotDir: path.join(dir("pictures"), "Orion JARVIS"),
+    devices, github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
+    projectRoots, ownPid: process.pid });
   engine = new ActionEngine(built.tools, { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
+  loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
   ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
     engine, ai, aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
@@ -158,9 +171,9 @@ async function selfTest(): Promise<SelfTest[]> {
 
 const str = (v: unknown, n = 2000) => { if (typeof v !== "string" || v.length > n) throw new Error("bad argument"); return v; };
 const calls: Record<string, (...a: any[]) => unknown> = {
-  boot: async (): Promise<Boot> => ({ platform: host.platform, version: app.getVersion(), settings, checks: await selfTest(), aiReady: ai.ready, canStoreKey: safeStorage.isEncryptionAvailable(), firstRun: !settings.onboarded }),
+  boot: async (): Promise<Boot> => ({ platform: host.platform, version: app.getVersion(), settings, checks: await selfTest(), aiReady: ai.ready, canStoreKey: safeStorage.isEncryptionAvailable(), firstRun: !settings.onboarded, keys: { github: !!secrets.github, home: !!secrets.home } }),
   saveSettings: (p: unknown) => {
-    const next = Settings.parse({ ...settings, ...(p as object) }); const old = settings; settings = next; writeSettings();
+    const next = Settings.parse({ ...settings, ...(p as object) }); if (next.homeUrl && !homeUrl(next.homeUrl)) next.homeUrl = settings.homeUrl; const old = settings; settings = next; writeSettings();
     if (old.voice.wakeSensitivity !== next.voice.wakeSensitivity) speech?.postMessage({ t: "init", models: res("models"), tmp: data("tmp"), wake: next.voice.wakeSensitivity, clap: next.clap });
     speech?.postMessage({ t: "clap", cfg: next.clap });
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: next.desktop.openAtLogin, args: ["--background"] });
@@ -172,6 +185,14 @@ const calls: Record<string, (...a: any[]) => unknown> = {
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, message: "This computer can't encrypt the key, so it was not saved." };
     fs.writeFileSync(keyFile(), safeStorage.encryptString(key), { mode: 0o600 }); ai.setKey(key, process.env.ANTHROPIC_BASE_URL); return { ok: true, message: "Key saved, encrypted for your Windows account." };
   },
+  setKey: (n: unknown, k: unknown) => {
+    if (n !== "github" && n !== "home") throw new Error("bad argument"); const name = n === "github" ? "GitHub" : "Home Assistant";
+    if (k === null) { fs.rmSync(secretFile(n), { force: true }); delete secrets[n]; return { ok: true, message: "Key removed." }; }
+    const key = str(k, 1000).trim(); if (!keyShape[n].test(key)) return { ok: false, message: `That doesn't look like a ${name} access key.` };
+    if (!safeStorage.isEncryptionAvailable()) return { ok: false, message: "This computer can't encrypt the key, so it was not saved." };
+    fs.writeFileSync(secretFile(n), safeStorage.encryptString(key), { mode: 0o600 }); secrets[n] = key; return { ok: true, message: "Key saved, encrypted for your Windows account." };
+  },
+  arrived: () => { if (sensors.camera && settings.camera.presence && settings.camera.welcome && !locked) assistant.arrived(); },
   run: (t: unknown, a: unknown, s: unknown) => assistant.run(str(t, 60), a, s === "gesture" ? "gesture" : "ui"),
   hear: (t: unknown) => assistant.hear(str(t), "ui"),
   approve: (v: unknown) => assistant.approve(v === "hold" ? "hold" : v === "pinch" ? "pinch" : "click"),
@@ -216,5 +237,7 @@ void app.whenReady().then(() => {
   powerMonitor.on("lock-screen", () => { locked = true; engine.pending() && assistant.reject(); setDesktop(false); push({ ch: "sensors_off", v: "lock" }); });
   powerMonitor.on("unlock-screen", () => { locked = false; push({ ch: "sensors_on", v: null }); });
   if (!process.argv.includes("--background") || !settings.onboarded) win.once("ready-to-show", () => show());
+  // Asks GitHub which version is the newest. Nothing about this computer or its user is sent, and nothing installs by itself.
+  const news = () => { if (settings.desktop.checkUpdates && (app.isPackaged || GITHUB)) void checkUpdate().then((u) => { if (u?.newer) push({ ch: "update", v: { version: u.version, url: u.url } }); }).catch(() => {}); }; setTimeout(news, TEST ? 3000 : 20000); setInterval(news, 24 * 3600000);
   let n = 0; setInterval(() => { if (visible || ++n % 10 === 0) void telemetry.read().then((v) => push({ ch: "stats", v })).catch(() => {}); }, 1500);
 });

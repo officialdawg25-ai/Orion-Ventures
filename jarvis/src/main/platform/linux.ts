@@ -18,7 +18,8 @@ export class LinuxHost implements Host {
   async setBrightness(l: number) { await run("brightnessctl", ["set", `${Math.round(l)}%`]); }
   async windows(): Promise<WindowInfo[]> {
     const out = await run("wmctrl", ["-lpx"]).catch(() => ""); const act = await run("xdotool", ["getactivewindow"]).then((s) => Number(s), () => 0);
-    return out.split("\n").filter(Boolean).map((l) => { const m = l.match(/^(0x\w+)\s+(-?\d+)\s+(\d+)\s+(\S+(?: \S+)?\.\S+|\S+)\s+\S+\s?(.*)$/); if (!m || m[2] === "-1") return null; return { id: m[1], pid: Number(m[3]), app: m[4].split(".").pop()!, title: m[5], active: Number(m[1]) === act, minimized: false }; }).filter((w): w is WindowInfo => !!w);
+    const list = out.split("\n").filter(Boolean).map((l) => { const m = l.match(/^(0x\w+)\s+(-?\d+)\s+(\d+)\s+(\S+(?: \S+)?\.\S+|\S+)\s+\S+\s?(.*)$/); if (!m || m[2] === "-1") return null; return { id: m[1], pid: Number(m[3]), app: m[4].split(".").pop()!, title: m[5], active: Number(m[1]) === act, minimized: false, maximized: false }; }).filter((w): w is WindowInfo => !!w);
+    return Promise.all(list.map(async (w) => { const st = await run("xprop", ["-id", w.id, "_NET_WM_STATE"]).catch(() => ""); return { ...w, minimized: /_HIDDEN/.test(st), maximized: /MAXIMIZED_VERT/.test(st) && /MAXIMIZED_HORZ/.test(st) }; }));
   }
   async focusWindow(id: string) { await run("wmctrl", ["-ia", id]); }
   async setWindowState(id: string, s: string) { if (s === "minimize") await run("xdotool", ["windowminimize", id]); else await run("wmctrl", ["-ir", id, "-b", `${s === "maximize" ? "add" : "remove"},maximized_vert,maximized_horz`]); }
@@ -35,6 +36,7 @@ export class LinuxHost implements Host {
   async screenshot(p: string) { await run("import", ["-window", "root", p]); }
   async key(k: KeyName) { await run("xdotool", ["key", "--clearmodifiers", KEYMAP[k]]); } async typeText(t: string) { await run("xdotool", ["type", "--delay", "4", "--", t]); }
   async media(a: MediaAction) { await run("xdotool", ["key", { play_pause: "XF86AudioPlay", next: "XF86AudioNext", previous: "XF86AudioPrev", stop: "XF86AudioStop" }[a]]); }
+  async playing() { try { return /^\s*Corked: no$/m.test(await run("env", ["LC_ALL=C", "pactl", "list", "sink-inputs"])); } catch { return null; } }
   async powerAction(a: PowerAction) { throw new Error(`${a} is only supported on Windows`); }
   pointer(x: number, y: number) { if (!this.size) { this.size = [1920, 1080]; void run("xdotool", ["getdisplaygeometry"]).then((s) => { const [w, h] = s.trim().split(" ").map(Number); this.size = [w, h]; }, () => {}); } this.xdo(`mousemove ${Math.round(x * (this.size[0] - 1))} ${Math.round(y * (this.size[1] - 1))}`); }
   button(d: boolean) { this.xdo(d ? "mousedown 1" : "mouseup 1"); }
