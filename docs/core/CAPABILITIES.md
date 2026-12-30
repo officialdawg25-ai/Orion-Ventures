@@ -1,7 +1,8 @@
 # Rigel (Orion intelligence core) — capability classification
 
 As of 30 December 2026. "Verified" means tested in this repository's local and CI suites, which use stand-ins for
-sign-in, the model, Twilio, GitHub and the company endpoints. **Orion's production database is not deployed.**
+sign-in, the model, Twilio, GitHub and the company endpoints. **The database, both server functions and the five-minute
+cycle are live on the Orion project.** No founder has signed up yet, and no outside service has a key.
 
 | Capability | Classification | Evidence |
 |---|---|---|
@@ -12,11 +13,11 @@ sign-in, the model, Twilio, GitHub and the company endpoints. **Orion's producti
 | Grounded model answers | IMPLEMENTED BUT NOT FULLY VERIFIED | Run end to end through the real edge function, PostgREST and Postgres (`test-e2e-core.sh`) with a stand-in provider: budget, ledger, invented evidence dropped, approval floor, failure fallback. Never run against a live model |
 | Financial answers | IMPLEMENTED AND VERIFIED (locally) | Quotes only what a company app reported, labelled as not bank figures; otherwise says nothing is connected |
 | Legal analysis labelled as not legal advice | IMPLEMENTED AND VERIFIED | Unit test |
-| Health probes, classification, backoff, SSRF guard | IMPLEMENTED BUT NOT FULLY VERIFIED | Unit- and database-tested. Not run from a deployed function. Only `noctra-hours.pages.dev` was probed, from the sandbox (HTTP 200) |
+| Health probes, classification, backoff, SSRF guard | IMPLEMENTED BUT NOT FULLY VERIFIED | Unit- and database-tested. No company is monitored in production yet. Only `noctra-hours.pages.dev` was probed, from the sandbox (HTTP 200) |
 | Deduplicated, escalating alerts with notifications | IMPLEMENTED AND VERIFIED | Database tests |
 | Record scans (overdue tasks, stale approvals) | IMPLEMENTED AND VERIFIED | Database tests |
 | Daily, weekly and monthly briefings | IMPLEMENTED AND VERIFIED | Database tests and the rendered Reports view |
-| Scheduled cycle (probes, builds, reports, scans, briefings, notifications, calls) | IMPLEMENTED BUT NOT FULLY VERIFIED | Cycle run end to end. The pg_cron job (`supabase/ops/enable-cycle.sql`) is created by the deploy workflow and has not run |
+| Scheduled cycle (probes, builds, reports, scans, briefings, notifications, calls) | IMPLEMENTED BUT NOT FULLY VERIFIED | Scheduled in production; a manual production call with the stored secret answered 200 with no portfolios to process, and calls without it were refused |
 | Corporate memory with sensitivity, retention, versioning, no-secrets check | IMPLEMENTED AND VERIFIED | Database tests |
 | Proposals → boardroom tasks with approval at L3+ | IMPLEMENTED AND VERIFIED (locally) | Run end to end through the real edge function, PostgREST and Postgres (`test-e2e-core.sh`), including refusal for a viewer and approval for intercompany work |
 | Suspend all agents | IMPLEMENTED AND VERIFIED (locally) | Run end to end through the real edge function, PostgREST and Postgres (`test-e2e-core.sh`) |
@@ -34,9 +35,10 @@ sign-in, the model, Twilio, GitHub and the company endpoints. **Orion's producti
 | Email: own alerts, and drafts the owner sends | IMPLEMENTED BUT NOT FULLY VERIFIED | Against a stand-in of the provider |
 | Execution: approved action to GitHub issue | IMPLEMENTED BUT NOT FULLY VERIFIED | End to end against a stand-in GitHub: approval required, never twice |
 | Rate limit, model circuit breaker, burst handling, backup and restore | IMPLEMENTED AND VERIFIED (locally) | End-to-end and restore drill in CI |
-| One-step production deploy | IMPLEMENTED BUT NOT FULLY VERIFIED | `deploy-rigel.yml` has never run |
+| Shared keys usable only by the trusted portfolio | IMPLEMENTED AND VERIFIED (locally) | End-to-end test with a second, untrusted portfolio; database tests |
+| One-step redeploy | IMPLEMENTED BUT NOT FULLY VERIFIED | `deploy-rigel.yml` has never run |
 | Database load, Cloudflare logs | PROPOSED | |
-| Orion production database | BLOCKED | The connected Supabase account has no permission on `blbtppjqbpcuoivvqqhe` |
+| Orion production database and server functions | IMPLEMENTED AND VERIFIED | Schema compared with the repository; unauthenticated, wrong-secret and unsigned requests refused |
 | Model gateway | BLOCKED | No provider key is configured |
 
 ## End-to-end run

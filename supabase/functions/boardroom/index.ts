@@ -23,10 +23,11 @@ import { MAX_CONCURRENCY } from "../_shared/boardroom/orchestrator.ts";
 import { runOperatorTask, toDrafts, type OperatorContext } from "../_shared/boardroom/operator.ts";
 import { coreCycle, handleCore } from "./core.ts";
 import { handleRigel } from "./rigel.ts";
+import { appOrigin } from "../_shared/rigel/settings.ts";
 import { anthropicClient, ledgerFor, loadModelConfig } from "./runtime.ts";
 import type { AgentProfile, ModelConfig, Synthesis } from "../_shared/boardroom/types.ts";
 
-const APP_ORIGIN = Deno.env.get("APP_ORIGIN") ?? "";
+const APP_ORIGIN = appOrigin();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const allowedOrigin = (origin: string | null) =>
@@ -68,8 +69,10 @@ Deno.serve(async (req: Request) => {
   const cronSecret = Deno.env.get("ORION_CORE_CRON_SECRET") ?? "";
   const cronHeader = req.headers.get("x-orion-cron");
   if (cronHeader !== null) {
-    if (cronSecret.length < 32 || !timingSafeEqual(cronHeader, cronSecret)) return reply(req, 401, { error: "invalid_system_credential" });
     const admin = createClient(url, service, { auth: { persistSession: false } });
+    const known = (cronSecret.length >= 32 && timingSafeEqual(cronHeader, cronSecret))
+      || (cronHeader.length >= 32 && (await admin.rpc("core_cron_secret_matches", { p_secret: cronHeader })).data === true);
+    if (!known) return reply(req, 401, { error: "invalid_system_credential" });
     return reply(req, 200, await coreCycle(admin));
   }
 

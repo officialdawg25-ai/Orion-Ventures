@@ -8,8 +8,9 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.5
 import { gatherDigits, gatherSpeech, hangup, sameText, say, twilioConfig, twilioSignature, twiml } from "../_shared/rigel/phone.ts";
 import { handleCore } from "../boardroom/core.ts";
 import { anthropicClient, ledgerFor, loadModelConfig } from "../boardroom/runtime.ts";
+import { env } from "../_shared/rigel/settings.ts";
+import { trusted } from "../_shared/rigel/trust.ts";
 
-const env = (k: string) => Deno.env.get(k) || undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Call = { id: string; portfolio_id: string; user_id: string; reason: string; subject_id: string | null; status: string; pin_verified: boolean; outcome: string; created_at: string; direction: string };
 
@@ -34,8 +35,10 @@ Deno.serve(async (req: Request) => {
   const askPin = (id: string, opening: string) => xmlReply(twiml(gatherDigits(here("pin", id), `${opening} Enter your PIN, then press hash.`, { finishOnKey: "#" }), say("No PIN received. Goodbye."), hangup));
 
   if (step === "inbound") {
-    const { data: contacts } = await admin.from("core_contacts").select("portfolio_id, user_id").eq("phone", params.From ?? "").limit(1);
-    const who = contacts?.[0];
+    const { data: contacts } = await admin.from("core_contacts").select("portfolio_id, user_id").eq("phone", params.From ?? "").limit(20);
+    // Someone else registering the same number must not capture the call.
+    let who: NonNullable<typeof contacts>[number] | undefined;
+    for (const c of contacts ?? []) if (await trusted(admin, c.portfolio_id as string)) { who = c; break; }
     if (!who) return bye("This number is not registered. Goodbye.");
     const { data: call } = await admin.from("core_calls").insert({ portfolio_id: who.portfolio_id, user_id: who.user_id, direction: "inbound", reason: "inbound", status: "answered", provider_sid: params.CallSid ?? null }).select("id").single();
     if (!call) return bye("I could not start the call. Goodbye.");

@@ -10,11 +10,12 @@ import { createIssue, deploymentState, fetchStatus } from "../_shared/rigel/conn
 import { logErrors, sendEmail } from "../_shared/rigel/outside.ts";
 import { placeCall, twilioConfig } from "../_shared/rigel/phone.ts";
 import { probeAllowed } from "../_shared/core/probe.ts";
+import { appOrigin, env } from "../_shared/rigel/settings.ts";
+import { trusted } from "../_shared/rigel/trust.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Result = { status: number; body: Record<string, unknown> };
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}): Result => ({ status, body: { error, ...extra } });
-const env = (k: string) => Deno.env.get(k) || undefined;
 const githubBase = () => env("GITHUB_API_BASE") ?? "https://api.github.com";
 /** Test-only: lets the end-to-end run use a local stand-in for a subsidiary. Never set it in production. */
 const insecureStatus = () => env("RIGEL_ALLOW_INSECURE_STATUS_URLS") === "true";
@@ -30,7 +31,7 @@ const statusSource = (code: string) => {
 
 export async function refreshDeployments(admin: SupabaseClient, pid: string) {
   const token = env("GITHUB_TOKEN");
-  if (!token) return { configured: false, checked: 0, errors: [] as string[] };
+  if (!token || !(await trusted(admin, pid))) return { configured: false, checked: 0, errors: [] as string[] };
   const errors: string[] = [];
   let checked = 0;
   for (const s of await subsidiaries(admin, pid)) {
@@ -57,7 +58,7 @@ export async function refreshDeployments(admin: SupabaseClient, pid: string) {
 export async function refreshReports(admin: SupabaseClient, pid: string) {
   const errors: string[] = [];
   let checked = 0, configured = 0;
-  for (const s of await subsidiaries(admin, pid)) {
+  for (const s of (await trusted(admin, pid)) ? await subsidiaries(admin, pid) : []) {
     const source = statusSource(s.code);
     if (!source) continue;
     configured++;
@@ -84,7 +85,7 @@ export async function refreshReports(admin: SupabaseClient, pid: string) {
 /** Rings at most one person per portfolio per run; rigel_calls_due applies preferences and limits. */
 export async function ringIfNeeded(admin: SupabaseClient, pid: string) {
   const { config } = twilioConfig(env);
-  if (!config) return { configured: false, placed: 0 };
+  if (!config || !(await trusted(admin, pid))) return { configured: false, placed: 0 };
   const { data } = await admin.rpc("rigel_calls_due", { p_portfolio_id: pid });
   let placed = 0;
   for (const due of (data ?? []) as { user_id: string; phone: string; reason: string; subject_id: string }[]) {
@@ -96,6 +97,7 @@ export async function ringIfNeeded(admin: SupabaseClient, pid: string) {
 async function ring(admin: SupabaseClient, pid: string, userId: string, phone: string, reason: string, subjectId: string | null) {
   const { config, missing } = twilioConfig(env);
   if (!config) return { ok: false as const, error: `phone_not_configured: ${missing.join(", ")}` };
+  if (!(await trusted(admin, pid))) return { ok: false as const, error: "phone_not_configured: portfolio not trusted" };
   const { data: call, error } = await admin.from("core_calls").insert({ portfolio_id: pid, user_id: userId, reason, subject_id: subjectId }).select("id").single();
   if (error || !call) return { ok: false as const, error: "call_not_recorded" };
   const out = await placeCall(config, phone, call.id as string);
@@ -116,7 +118,7 @@ const LOG_THRESHOLD = 5;
 
 export async function refreshLogs(admin: SupabaseClient, pid: string) {
   const token = env("SUPABASE_LOGS_TOKEN");
-  const projects = token ? logProjects(await subsidiaries(admin, pid)) : [];
+  const projects = token && (await trusted(admin, pid)) ? logProjects(await subsidiaries(admin, pid)) : [];
   const errors: string[] = [];
   let checked = 0;
   for (const { s, ref } of projects) {
@@ -142,7 +144,7 @@ const owners = async (admin: SupabaseClient, pid: string) =>
 
 export async function refreshCalendar(admin: SupabaseClient, pid: string) {
   const url = env("RIGEL_CALENDAR_ICS_URL");
-  if (!url) return { configured: false, events: 0 };
+  if (!url || !(await trusted(admin, pid))) return { configured: false, events: 0 };
   if (!probeAllowed(url) && !insecureStatus()) return { configured: true, events: 0, error: "calendar address not allowed" };
   const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(10000) });
   if (!res.ok) return { configured: true, events: 0, error: `calendar ${res.status}` };
@@ -167,7 +169,7 @@ const mailer = () => {
 /** Emails new alerts, approvals and briefings to members who switched this on, at their own sign-in address. */
 export async function emailNotifications(admin: SupabaseClient, pid: string) {
   const mail = mailer();
-  if (!mail) return { configured: false, sent: 0 };
+  if (!mail || !(await trusted(admin, pid))) return { configured: false, sent: 0 };
   const users = ((await admin.from("core_email_prefs").select("user_id").eq("portfolio_id", pid).eq("enabled", true)).data ?? []).map((p) => p.user_id as string);
   if (!users.length) return { configured: true, sent: 0 };
   const { data: notes } = await admin.from("notifications").select("id, user_id, title, body")
@@ -188,16 +190,30 @@ export async function emailNotifications(admin: SupabaseClient, pid: string) {
 
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
 
+/** The configured key pair, or one generated once and kept in the database vault. */
+async function pushKeys(admin: SupabaseClient): Promise<{ publicKey: string; privateKey: string; subject: string } | null> {
+  const subject = env("VAPID_SUBJECT") ?? appOrigin();
+  const publicKey = env("VAPID_PUBLIC_KEY"), privateKey = env("VAPID_PRIVATE_KEY");
+  if (publicKey && privateKey) return { publicKey, privateKey, subject };
+  const stored = await admin.rpc("core_push_keys");
+  let pair = stored.data as { public?: string; private?: string } | null;
+  if (!pair && !stored.error) {
+    const made = (await import("npm:web-push@3.6.7")).default.generateVAPIDKeys();
+    pair = (await admin.rpc("core_store_push_keys", { p_public: made.publicKey, p_private: made.privateKey })).data as typeof pair;
+  }
+  return pair?.public && pair.private ? { publicKey: pair.public, privateKey: pair.private, subject } : null;
+}
+
 /** Sends new core notifications to the browsers and phones their owner subscribed. */
 export async function pushNotifications(admin: SupabaseClient, pid: string) {
-  const publicKey = env("VAPID_PUBLIC_KEY"), privateKey = env("VAPID_PRIVATE_KEY"), subject = env("VAPID_SUBJECT");
-  if (!publicKey || !privateKey || !subject) return { configured: false, sent: 0 };
+  const keys = await pushKeys(admin);
+  if (!keys) return { configured: false, sent: 0 };
   const { data: notes } = await admin.from("notifications").select("id, user_id, title, kind")
     .eq("portfolio_id", pid).is("pushed_at", null).in("kind", ["core_alert", "core_briefing", "approval_required"])
     .gt("created_at", new Date(Date.now() - 3_600_000).toISOString()).limit(20);
   if (!notes?.length) return { configured: true, sent: 0 };
   const webpush = (await import("npm:web-push@3.6.7")).default;
-  webpush.setVapidDetails(subject, publicKey, privateKey);
+  webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
   let sent = 0;
   for (const n of notes) {
     const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", n.user_id);
@@ -231,11 +247,16 @@ export async function handleRigel(action: string, body: Record<string, unknown>,
   const roles = action === "core_capabilities" ? ["owner", "admin", "editor", "viewer"] : action === "core_send_email" ? ["owner"] : ["owner", "admin"];
   if (!UUID.test(pid) || !(await d.requireRole(pid, roles))) return fail(403, "access_denied");
 
+  const allowed = await trusted(d.admin, pid);
   if (action === "core_capabilities") {
+    if (!allowed) {
+      return { status: 200, body: { phone: false, phone_missing: [], push_public_key: (await pushKeys(d.admin))?.publicKey ?? null,
+        email: false, calendar: false, log_projects: [], github: false, status_endpoints: [] } };
+    }
     const subs = await subsidiaries(d.admin, pid);
     return { status: 200, body: {
       phone: twilioConfig(env).config !== null, phone_missing: twilioConfig(env).missing,
-      push_public_key: env("VAPID_PRIVATE_KEY") && env("VAPID_SUBJECT") ? env("VAPID_PUBLIC_KEY") ?? null : null,
+      push_public_key: (await pushKeys(d.admin))?.publicKey ?? null,
       email: mailer() !== null, calendar: Boolean(env("RIGEL_CALENDAR_ICS_URL")),
       log_projects: env("SUPABASE_LOGS_TOKEN") ? logProjects(subs).map((p) => p.s.code) : [],
       github: Boolean(env("GITHUB_TOKEN")), status_endpoints: subs.filter((s) => statusSource(s.code)).map((s) => s.code),
@@ -263,7 +284,7 @@ export async function handleRigel(action: string, body: Record<string, unknown>,
       return { status: 200, body: { status: "discarded" } };
     }
     const mail = mailer();
-    if (!mail) return fail(503, "email_not_configured");
+    if (!mail || !allowed) return fail(503, "email_not_configured");
     // Claiming the draft first means two presses cannot send it twice.
     const { data: draft } = await d.admin.from("core_emails").update({ status: "sending", approved_by: d.userId })
       .eq("id", emailId).eq("portfolio_id", pid).in("status", ["draft", "failed"]).select("to_address, subject, body").maybeSingle();
@@ -278,7 +299,7 @@ export async function handleRigel(action: string, body: Record<string, unknown>,
   const itemId = String(body.action_item_id ?? "");
   if (!UUID.test(itemId)) return fail(400, "invalid_request");
   const token = env("GITHUB_TOKEN");
-  if (!token) return fail(503, "github_not_configured");
+  if (!token || !allowed) return fail(503, "github_not_configured");
   // Read with the caller's rights.
   const { data: item } = await d.userClient.from("action_items")
     .select("id, task_ref, description, acceptance_criteria, status, authority_level, company_id, portfolio_id").eq("id", itemId).maybeSingle();
