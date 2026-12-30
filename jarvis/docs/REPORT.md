@@ -86,7 +86,7 @@ The dim-room hand in the reference video was also run through the camera path lo
 - **One hour without a break:** camera, microphone and 784 commands. Memory went from 1372 to 1380 MB, answers took 0.09 s on average and 0.11 s at worst. Tracking ran at 6.5 frames a second on this machine without a graphics chip, and came back after each of the times JARVIS was hidden and reopened.
 - Wake word on 160 synthetic recordings: heard 30 of 32 times in each condition, no false alarm in 128 other sentences.
 
-**Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist; every refusal by GitHub was explained as too many requests; a new search while a delete, move or close was waiting for approval could change what it applied to (present in 0.2.1).
+**Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist; every refusal by GitHub was explained as too many requests; a new search while a delete, move or close was waiting for approval could change what it applied to (present in 0.2.1); the web page stayed blank when opened at the moment a new version was being put online.
 
 ## 5. Status of each requirement
 
@@ -141,7 +141,7 @@ The web page and the Android app share the Windows version's interface, gesture 
 | Suite | Where | What is real |
 |---|---|---|
 | 38 logic tests | Linux and Windows | Phone tools, commands and refusals |
-| 11 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
+| 14 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
 | 13 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, wrong AI key, key encryption, spoken reply, microphone released |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
 | Live page | The real internet address | Opens, answers a command, tracks frames |

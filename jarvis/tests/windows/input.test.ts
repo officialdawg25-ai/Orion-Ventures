@@ -6,7 +6,7 @@ const ps = (c: string) => execFileSync("powershell.exe", ["-NoProfile", "-NonInt
 const lines = () => (existsSync(log) ? readFileSync(log, "utf8").replace(/\0/g, "").split(/\r?\n/).filter(Boolean) : []);
 beforeAll(async () => {
   writeFileSync(path.join(tmp, "w.ps1"), `Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.Text='Mouse Recorder'; $f.StartPosition='Manual'; $f.Location=New-Object Drawing.Point(100,100); $f.Size=New-Object Drawing.Size(600,400); $f.TopMost=$true
-$w={param($t) [IO.File]::AppendAllText('${log}', $t + [Environment]::NewLine)}
+$o=New-Object IO.StreamWriter((New-Object IO.FileStream('${log}','Append','Write','ReadWrite'))); $o.AutoFlush=$true; $w={param($t) $o.WriteLine($t)}
 $f.Add_MouseDown({ & $w "down $($_.Button) $($_.X) $($_.Y)" }); $f.Add_MouseUp({ & $w "up $($_.Button) $($_.X) $($_.Y)" }); $f.Add_MouseClick({ & $w "click" }); $f.Add_MouseMove({ if ($_.Button -eq 'Left') { & $w "drag $($_.X) $($_.Y)" } }); $f.Add_MouseWheel({ & $w "wheel $($_.Delta)" }); $f.Add_Shown({ $f.Activate(); & $w "ready" }); [Windows.Forms.Application]::Run($f)`);
   h = new WindowsHost(path.resolve("dist/native/JarvisHost.exe")); const s = defaultSettings(), no = null as never;
   e = new ActionEngine(buildTools({ host: h, files: no, telemetry: no, settings: () => s, openPath: no, openUrl: no, trash: no, screenshotDir: tmp, devices: no, github: no, update: no, openSettings: async (u) => { ps(`Start-Process '${u}'`); }, projectRoots: () => [], ownPid: process.pid }).tools, { minExposureMs: 0 });
@@ -20,6 +20,7 @@ it("two fingers scroll, both ways", async () => {
   // Windows may join quick steps into one message, so the amount counts, not the number of messages.
   const go = async (steps: number[]) => { const n = lines().length, got = () => lines().slice(n).filter((l) => l.startsWith("wheel")).map((l) => Number(l.split(" ")[1])), want = steps.reduce((a, b) => a + b, 0); for (const s of steps) h.wheel(0, s); await until(() => got().reduce((a, b) => a + b, 0) === want, 4000, `scrolling by ${want}`).finally(() => console.log("wheel", steps, "->", got())); };
   await go([120, 120]); await go([-120]); await go([30, 30, 30, 30]);
+  for (let i = 0; i < 10; i++) await go(Array.from({ length: 20 }, () => (i % 2 ? -30 : 30))); // 200 steps, none may be lost
 });
 it("changes, opens and closes tabs in a real browser, and sees that it did", async () => {
   kids[0].kill(); for (const t of ["Alpha", "Beta"]) writeFileSync(path.join(tmp, `${t}.html`), `<title>${t} page</title>${t}`); const edge = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(existsSync)!; expect(edge).toBeTruthy();
