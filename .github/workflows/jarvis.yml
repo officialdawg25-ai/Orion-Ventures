@@ -1,0 +1,48 @@
+name: JARVIS
+on:
+  push: { paths: ["jarvis/**", ".github/workflows/jarvis.yml"] }
+  pull_request: { paths: ["jarvis/**", ".github/workflows/jarvis.yml"] }
+permissions: { contents: read }
+concurrency: { group: "jarvis-${{ github.ref }}", cancel-in-progress: true }
+defaults: { run: { working-directory: jarvis } }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
+      - uses: actions/cache@v4
+        with: { path: jarvis/.cache/models, key: "models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
+      - run: npm ci
+      - run: npm run models
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Native companion on Windows
+        run: npx vitest run -c vitest.windows.config.ts native
+      - name: Application on Windows
+        if: success() || failure()
+        run: npx vitest run -c vitest.windows.config.ts app
+      - name: Installer
+        if: success() || failure()
+        run: npx electron-builder --win --x64 --publish never
+      - name: Install it and run its self-test
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $e = Get-ChildItem release -Filter "*Setup*.exe" | Select-Object -First 1
+          Start-Process $e.FullName -ArgumentList "/S" -Wait
+          $x = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Orion JARVIS.exe" | Select-Object -First 1
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          $p = Start-Process $x.FullName -ArgumentList "--self-test=$PWD\test-results\installed.json" -PassThru; $p.WaitForExit(60000) | Out-Null
+          Get-Content test-results\installed.json
+          $r = Get-Content test-results\installed.json | ConvertFrom-Json
+          foreach ($n in "Desktop control", "System sensors", "Speech recognition", "Audit log") { if (-not ($r.checks | Where-Object name -eq $n).ok) { throw "$n failed in the installed app" } }
+          "Installer: {0:N0} MB" -f ($e.Length / 1MB)
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: windows-results, path: jarvis/test-results, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: Orion-JARVIS-installer, path: jarvis/release/*Setup*.exe, retention-days: 30 }

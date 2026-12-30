@@ -1,0 +1,114 @@
+{
+  "name": "orion-jarvis",
+  "productName": "Orion JARVIS",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hands-free desktop assistant: hand tracking, voice and authorised computer control",
+  "author": "Orion Ventures",
+  "type": "module",
+  "main": "dist/main/main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.4"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource-variable/saira": "^6.0.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright": "1.60",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "models": "node scripts/fetch-models.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "dist": "npm run models && npm run build && electron-builder --win --x64 --publish never",
+    "test:e2e": "vitest run -c vitest.e2e.config.ts",
+    "test:windows": "vitest run -c vitest.windows.config.ts"
+  },
+  "build": {
+    "appId": "ventures.orion.jarvis",
+    "productName": "Orion JARVIS",
+    "copyright": "Orion Ventures",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/main/**",
+      "dist/preload/**",
+      "dist/speech/**",
+      "dist/renderer/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/sherpa-onnx-*/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/models",
+        "to": "models"
+      },
+      {
+        "from": "resources/vision",
+        "to": "vision"
+      },
+      {
+        "from": "dist/native",
+        "to": "native"
+      },
+      {
+        "from": "THIRD_PARTY.md",
+        "to": "THIRD_PARTY.md"
+      }
+    ],
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US",
+      "en-GB"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableCookieEncryption": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "src/renderer/public/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Orion-JARVIS-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

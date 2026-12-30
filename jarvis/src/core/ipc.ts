@@ -1,0 +1,37 @@
+// Everything that can cross between the interface and the desktop process.
+import type { Execution, Approver } from "./engine";
+import type { UiCommand } from "./intents";
+import type { PointerState } from "./gestures";
+import type { Settings } from "./settings";
+import type { Stats } from "../main/telemetry";
+import type { Phase, Turn } from "../main/assistant";
+
+export type SelfTest = { name: string; ok: boolean; detail: string };
+export type Boot = { platform: string; version: string; settings: Settings; checks: SelfTest[]; aiReady: boolean; canStoreKey: boolean; firstRun: boolean };
+export type SpeechState = { ready: boolean; error: string | null; listening: boolean; vad: boolean; loadMs: number | null };
+export type Overlay = { cursor: PointerState | null; approval: Execution | null; hold: number; cam: boolean; mic: boolean; desktop: boolean; engaged: boolean; caption: string; phase: Phase };
+export type SensorState = { camera: boolean; mic: boolean };
+/** Main -> interface */
+export type Push =
+  | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
+  | { ch: "say"; v: string } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "overlay"; v: Overlay };
+/** Interface -> main, with an answer */
+export interface Calls {
+  boot(): Promise<Boot>;
+  saveSettings(patch: Partial<Settings>): Promise<Settings>;
+  setAiKey(key: string | null): Promise<{ ok: boolean; message: string }>;
+  run(tool: string, args: unknown, source: "gesture" | "ui"): Promise<Execution>;
+  hear(text: string): Promise<void>;
+  approve(via: Approver): Promise<void>;
+  reject(): Promise<void>;
+  audit(): Promise<{ entries: any[]; verify: { ok: boolean; entries: number; brokenAt: number | null } }>;
+  hide(): Promise<void>;
+  desktopPointer(on: boolean): Promise<boolean>;
+  pickFolder(): Promise<string | null>;
+  appIcons(): Promise<{ name: string; id: string }[]>;
+}
+export type Pointer = { k: "move"; x: number; y: number } | { k: "down" | "up" } | { k: "wheel"; dx: number; dy: number };
+export interface Bridge extends Calls {
+  audio(s: Float32Array): void; speaking(on: boolean): void; uiDone(id: number, say: string | null): void; pointer(p: Pointer): void; sensors(s: SensorState): void; overlay(o: Overlay): void;
+  on(f: (p: Push) => void): () => void;
+}
