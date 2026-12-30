@@ -28,7 +28,7 @@ vi.mock("../lib/core", async (importOriginal) => {
   };
 });
 
-const rigel = vi.hoisted(() => ({ saved: [] as unknown[], issues: [] as unknown[], caps: { phone: false, phone_missing: ["TWILIO_ACCOUNT_SID"], push_public_key: null, github: false, status_endpoints: [] } }));
+const rigel = vi.hoisted(() => ({ saved: [] as unknown[], issues: [] as unknown[], drafts: [] as unknown[], sends: [] as unknown[], caps: { phone: false, phone_missing: ["TWILIO_ACCOUNT_SID"], push_public_key: null, github: false, status_endpoints: [] } }));
 vi.mock("../lib/rigel", () => ({
   getContact: () => Promise.resolve(null), listCalls: () => Promise.resolve([]), getCapabilities: () => Promise.resolve(rigel.caps),
   saveContact: (...args: unknown[]) => { rigel.saved.push(args); return Promise.resolve(null); }, removeContact: () => Promise.resolve(), callMe: () => Promise.resolve({ ok: false, error: "x" }),
@@ -36,6 +36,10 @@ vi.mock("../lib/rigel", () => ({
   listExecutableActions: () => Promise.resolve([{ id: "a9", task_ref: "TSK-000009", description: "Fix the build", status: "assigned", authority_level: 3 }]),
   listExecutions: () => Promise.resolve([]), createIssue: (...args: unknown[]) => { rigel.issues.push(args); return Promise.resolve({ ok: false, error: "github_not_configured" }); },
   pushSupported: () => false, enablePush: () => Promise.resolve(),
+  listEmails: () => Promise.resolve([{ id: "e1", to_address: "partner@example.test", subject: "Hello", body: "Draft text", status: "draft", error: "", created_at: "2026-12-30T08:00:00Z" }]),
+  listCalendar: () => Promise.resolve([]), getEmailAlerts: () => Promise.resolve(false), setEmailAlerts: () => Promise.resolve(),
+  draftEmail: (...args: unknown[]) => { rigel.drafts.push(args); return Promise.resolve(); }, discardDraft: () => Promise.resolve({ ok: true, data: {} }),
+  sendDraft: (...args: unknown[]) => { rigel.sends.push(args); return Promise.resolve({ ok: false, error: "email_not_configured" }); },
 }));
 
 import CommandCentre, { renderLite } from "./CommandCentre";
@@ -116,6 +120,20 @@ describe("Command centre", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save phone" }));
     await waitFor(() => expect(rigel.saved).toHaveLength(1));
     expect(rigel.saved[0]).toEqual(["p1", expect.objectContaining({ phone: "+27820000000", call_min_severity: "critical" }), "482913"]);
+  });
+
+  it("saves an email as a draft and sends only when Send is pressed", async () => {
+    render(<CommandCentre portfolioId="p1" userId="u1" role="owner" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    fireEvent.change(await screen.findByLabelText("To"), { target: { value: "a@example.test" } });
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Hi" } });
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(rigel.drafts).toEqual([["p1", "a@example.test", "Hi", "Text"]]));
+    expect(rigel.sends).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Send to partner@example.test" }));
+    await waitFor(() => expect(rigel.sends).toEqual([["p1", "e1"]]));
+    expect(await screen.findByText(/not sent: email_not_configured/i)).toBeTruthy();
   });
 
   it("executes only on a press and reports a failure as a failure", async () => {
