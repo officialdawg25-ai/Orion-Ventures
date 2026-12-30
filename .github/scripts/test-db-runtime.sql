@@ -19,3 +19,8 @@ select pg_temp.check(public.core_store_push_keys(repeat('C', 87), repeat('D', 43
 select pg_temp.check(not exists (
   select 1 from unnest(array['public.core_cron_secret_matches(text)', 'public.core_push_keys()', 'public.core_store_push_keys(text,text)']) f,
     unnest(array['anon', 'authenticated']) r where has_function_privilege(r, f, 'execute')), 'browsers cannot reach server-kept secrets');
+
+select pg_temp.check(not public.core_is_trusted(gen_random_uuid()), 'a portfolio is not trusted unless listed');
+select pg_temp.check(not exists (select 1 from unnest(array['anon', 'authenticated']) r
+  where has_function_privilege(r, 'public.core_is_trusted(uuid)', 'execute') or has_table_privilege(r, 'private.trusted_portfolios', 'select,insert,update,delete')),
+  'browsers cannot see or change the trusted list');

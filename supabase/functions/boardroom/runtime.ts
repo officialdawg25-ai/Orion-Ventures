@@ -1,4 +1,5 @@
 // The model gateway: configuration, provider client and budget ledger. Shared by the app and the phone line.
+import { trusted } from "../_shared/rigel/trust.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.0";
 import { parsePricing } from "../_shared/boardroom/pricing.ts";
@@ -85,6 +86,14 @@ export function anthropicClient(): ModelClient {
 export function ledgerFor(admin: SupabaseClient, portfolioId: string): ExecutionLedger {
   return {
     async openRun({ agentId, contextType, contextId, model, reservedUsd }) {
+      // The model key belongs to the trusted business; nobody else may spend it.
+      if (!(await trusted(admin, portfolioId))) {
+        await admin.from("agent_model_runs").insert({
+          portfolio_id: portfolioId, agent_id: agentId, context_type: contextType, context_id: contextId,
+          provider: "anthropic", model, status: "budget_blocked", reserved_usd: 0, error_code: "portfolio_not_trusted", ended_at: new Date().toISOString(),
+        });
+        return null;
+      }
       const { data: reserved, error } = await admin.rpc("boardroom_reserve_budget", { p_portfolio_id: portfolioId, p_amount_usd: reservedUsd });
       if (error) console.error("budget_reserve_error", error.message);
       if (error || reserved !== true) {

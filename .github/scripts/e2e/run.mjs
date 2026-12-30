@@ -2,7 +2,7 @@
 // called by the real boardroom edge function running under Deno.
 // Stand-ins: the auth endpoint (/auth/v1/user) and the model provider. No model is verified here.
 // Needs: an empty Postgres prepared by test-e2e-core.sh, `postgrest` and `deno` on PATH (or POSTGREST_BIN).
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import http from "node:http";
 import path from "node:path";
@@ -171,6 +171,20 @@ async function main() {
   await must(rest(FOUNDER, "portfolios", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ id: PID, name: "Orion Ventures", created_by: FOUNDER }) }));
   await must(rest(FOUNDER, "rpc/boardroom_install_group", { method: "POST", body: JSON.stringify({ p_portfolio_id: PID }) }));
   check((await must(rest(FOUNDER, "rpc/core_install", { method: "POST", body: JSON.stringify({ p_portfolio_id: PID }) }))) === 8, "the founder installs the core through the API");
+
+  // ---- a stranger's own portfolio gets none of the business's keys
+  const stranger = "ee000000-0000-4000-8000-000000000002";
+  await must(rest(OUTSIDER, "portfolios", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ id: stranger, name: "Stranger", created_by: OUTSIDER }) }));
+  await must(rest(OUTSIDER, "rpc/boardroom_install_group", { method: "POST", body: JSON.stringify({ p_portfolio_id: stranger }) }));
+  await must(rest(OUTSIDER, "rpc/core_install", { method: "POST", body: JSON.stringify({ p_portfolio_id: stranger }) }));
+  const theirs = (await call(OUTSIDER, { action: "core_capabilities", portfolio_id: stranger })).body;
+  check(theirs.phone === false && theirs.email === false && theirs.github === false && theirs.calendar === false && theirs.status_endpoints.length === 0, "an untrusted portfolio sees no outside service", theirs);
+  const pulled = (await call(OUTSIDER, { action: "core_refresh", portfolio_id: stranger })).body;
+  check(pulled.deployments.checked === 0 && pulled.reports.checked === 0 && pulled.logs.checked === 0 && pulled.calendar.events === 0, "an untrusted portfolio pulls no company data", pulled);
+  await must(rest(OUTSIDER, "rpc/rigel_save_contact", { method: "POST", body: JSON.stringify({ p_portfolio_id: stranger, p_phone: "+27829999999", p_pin: "135790", p_quiet_start: 0, p_quiet_end: 0 }) }));
+  check((await call(OUTSIDER, { action: "core_call_me", portfolio_id: stranger })).status === 503, "an untrusted portfolio cannot place a call");
+  // The stranger is removed so the rest of the run sees only the business.
+  execFileSync("psql", ["-q", "-v", "ON_ERROR_STOP=1", "-c", `delete from public.core_settings where portfolio_id = '${stranger}'; delete from public.core_contacts where portfolio_id = '${stranger}'; insert into private.trusted_portfolios (portfolio_id) values ('${PID}')`]);
   // The app has no way to add members yet, so the fixture does it as the server would.
   await must(rest(null, "portfolio_memberships", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ portfolio_id: PID, user_id: VIEWER, role: "viewer" }) }));
 
