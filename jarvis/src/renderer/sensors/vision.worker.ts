@@ -36,7 +36,9 @@ async function ensure(d: typeof want) {
 
 /** Without a graphics card, copying a large picture into the model costs more than the model itself. The model looks at far fewer pixels anyway. */
 const fit = new OffscreenCanvas(2, 2), fctx = fit.getContext("2d", { alpha: false, willReadFrequently: true })!;
-function shrink(f: Pic, w: number, h: number) { const k = Math.min(1, 480 / w), W = Math.round(w * k), H = Math.round(h * k); if (fit.width !== W || fit.height !== H) { fit.width = W; fit.height = H; } fctx.drawImage(f, 0, 0, W, H); return fctx.getImageData(0, 0, W, H); }
+/** In a dim room the picture is brightened, and smoothed a little against grain, before the model looks at it. */
+let light = "none"; const lamp = (lum: number) => (lum >= 45 ? "none" : `blur(0.8px) brightness(${Math.min(2, 80 / Math.max(lum, 1)).toFixed(1)})`);
+function shrink(f: Pic, w: number, h: number) { const k = Math.min(1, 480 / w), W = Math.round(w * k), H = Math.round(h * k); if (fit.width !== W || fit.height !== H) { fit.width = W; fit.height = H; } fctx.filter = light; fctx.drawImage(f, 0, 0, W, H); return fctx.getImageData(0, 0, W, H); }
 function look(f: Pic) {
   sctx.drawImage(f, 0, 0, 32, 24); const d = sctx.getImageData(0, 0, 32, 24).data; let lum = 0; const g = new Uint8ClampedArray(768);
   for (let i = 0; i < 768; i++) { g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11; lum += g[i]; }
@@ -59,9 +61,9 @@ async function loop(r: Source, id: number) {
       if (now - last < gap) { f.close(); continue; }
       last = now;
       try {
-        if (now - looked > 500) { const m = look(f); dark = m.lum < 34; moved = Math.max(moved, m.motion); looked = now; }
+        if (now - looked > 500) { const m = look(f); dark = m.lum < 34; light = lamp(m.lum); moved = Math.max(moved, m.motion); looked = now; }
         const w = "displayWidth" in f ? f.displayWidth : f.width, h = "displayHeight" in f ? f.displayHeight : f.height; ts = Math.max(ts + 1, Math.round(now));
-        const res = lm!.detectForVideo(delegate === "CPU" ? shrink(f, w, h) : (f as unknown as HTMLVideoElement), ts); fails = 0;
+        const res = lm!.detectForVideo(delegate === "CPU" || light !== "none" ? shrink(f, w, h) : (f as unknown as HTMLVideoElement), ts); fails = 0;
         const ms = performance.now() - now; infer = infer * 0.9 + ms * 0.1; n++;
         const hands: RawHand[] = res.landmarks.map((im, i) => ({
           side: res.handedness[i]?.[0]?.categoryName === "Left" ? "Left" : "Right", score: res.handedness[i]?.[0]?.score ?? 0,
