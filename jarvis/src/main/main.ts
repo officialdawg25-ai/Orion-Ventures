@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, protocol, safe
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { best } from "../core/match";
 import { ActionEngine } from "../core/engine";
 import type { Host } from "../core/host";
 import type { UiCommand } from "../core/intents";
@@ -152,7 +153,7 @@ function init() {
   loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
   ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
-    engine, ai, aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
+    engine, ai, knowsApp: async (n) => !!best(n, await host.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
     onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => settings.voice.followUpMs, voiceActive: () => sp.vad,
   });
 }

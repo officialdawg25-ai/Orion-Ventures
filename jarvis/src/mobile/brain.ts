@@ -2,6 +2,7 @@
 import { ClapDetector, DEFAULT_CLAP } from "../core/clap";
 import { ActionEngine } from "../core/engine";
 import type { UiCommand } from "../core/intents";
+import { best } from "../core/match";
 import type { Boot, Bridge, Phone, Push, SelfTest, SpeechState } from "../core/ipc";
 import { loadSettings, Settings } from "../core/settings";
 import type { Ai } from "../main/ai";
@@ -39,7 +40,7 @@ export function createBridge(p: Parts): Bridge {
     else if (away) return; else if (e.t === "wake") assistant.wake(); else void assistant.hear(e.text);
   }, settings.voice);
   assistant = new Assistant({
-    engine, get ai() { return ai; }, aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: () => {},
+    engine, get ai() { return ai; }, knowsApp: async (n) => !p.device.native || !!best(n, await p.device.native.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: () => {},
     onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech.listen(ms), followUpMs: () => settings.voice.followUpMs, voiceActive: () => sp.vad, phone: { unavailable: unavailable(tools, p.device.kind) },
   });
   const stats = () => p.device.stats().then((v) => push({ ch: "stats", v }), () => {});

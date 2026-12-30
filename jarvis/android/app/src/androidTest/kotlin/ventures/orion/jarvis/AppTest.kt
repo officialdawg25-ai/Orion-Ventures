@@ -103,6 +103,30 @@ class AppTest {
         until("JARVIS to notice") { did().contains("app.launch:succeeded") }; sh("am start -n ${ctx.packageName}/.MainActivity"); until("JARVIS again") { js("document.hidden") == "false" }
     }
     @Test fun g_startsATimerInTheClock() { val r = ask("set a timer for 10 minutes"); note("timer: $r"); assertTrue(r, r.contains("10 minutes") || r.contains("no clock app")); sh("am start -n ${ctx.packageName}/.MainActivity") }
+    @Test fun g2_setsAnAlarmTheClockKnowsAbout() {
+        val r = ask("set an alarm for 6 45 in the morning"); note("alarm: $r"); assertTrue(r, r.contains("6:45") || r.contains("no clock app"))
+        if (!r.contains("no clock app")) { until("Android to hold the alarm") { sh("dumpsys alarm").contains("deskclock") }; note("alarm next: ${sh("settings get system next_alarm_formatted")} ${ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.triggerTime}") }
+        sh("am start -n ${ctx.packageName}/.MainActivity")
+    }
+    /** Another player is running. "Next song" and "pause" have to reach it, the way a headset button would. */
+    @Test fun g3_controlsMusic() {
+        val got = java.util.Collections.synchronizedList(mutableListOf<String>()); val rate = 44100; val tone = ShortArray(rate) { (Math.sin(it * 0.06) * 3000).toInt().toShort() }
+        val track = android.media.AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(rate).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(tone.size * 2).build()
+        track.write(tone, 0, tone.size); track.setLoopPoints(0, tone.size, -1)
+        val thread = android.os.HandlerThread("player").apply { start() }; val s = android.media.session.MediaSession(ctx, "test player")
+        fun state(p: Boolean) = s.setPlaybackState(android.media.session.PlaybackState.Builder().setActions(android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_PLAY or android.media.session.PlaybackState.ACTION_PAUSE or android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT).setState(if (p) android.media.session.PlaybackState.STATE_PLAYING else android.media.session.PlaybackState.STATE_PAUSED, 0, 1f).build())
+        s.setCallback(object : android.media.session.MediaSession.Callback() {
+            override fun onSkipToNext() { got += "next" }
+            override fun onPause() { got += "pause"; track.pause(); state(false) }
+            override fun onPlay() { got += "play"; track.play(); state(true) }
+        }, android.os.Handler(thread.looper))
+        try {
+            state(true); s.isActive = true; track.play(); until("music") { audio.isMusicActive }
+            val a = ask("next song"); until("the player to skip") { "next" in got }; val b = ask("pause the music"); until("the player to pause") { "pause" in got }; until("silence") { !audio.isMusicActive }
+            val c = ask("play some music"); until("the player to play") { "play" in got }; note("music: $a | $b | $c | $got")
+        } finally { s.release(); track.release(); thread.quitSafely() }
+    }
     @Test fun h_seesThroughTheCamera() {
         js("window.jarvis.saveSettings({camera:{allowed:true}}).then(()=>[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click());1"); until("the holo desk") { js("!!document.querySelector('.holo')") == "true" }
         until("the camera to start with the desk", 60) { js("document.querySelector('.sensor').innerText") == "\"Camera on\"" }

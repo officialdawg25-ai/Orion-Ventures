@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Installs the release build on one Android version the way a person would, starts it, updates it and starts it again. $1: release APK, $2: Android API level.
+set -euo pipefail
+out=test-results/install; mkdir -p "$out"; sdk="$ANDROID_HOME"; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+device=""; img="system-images;android-$2;google_apis;x86_64"
+source "$(dirname "$0")/android-emulator.sh"
+say() { echo "$*" | tee -a "$out/result.txt"; }
+app=ventures.orion.jarvis
+installed() { adb shell pm path $app | grep -q package:; }
+# Android may still be busy right after starting.
+for i in $(seq 1 30); do timeout 20 adb shell pm path android > /dev/null 2>&1 && break; sleep 2; done; sleep 10
+adb logcat -c || true; t=$(date +%s%N); timeout 300 adb install "$1"; installed; say "Installed in $(( ($(date +%s%N) - t) / 1000000 )) ms, size of the file $(stat -c %s "$1") bytes"
+start() {
+  adb logcat -c || true; adb shell am start -W -n $app/.MainActivity > /dev/null
+  for i in $(seq 1 90); do
+    adb logcat -d -s Jarvis > "$out/$1.txt"; grep -q "FATAL" <(adb logcat -d | grep -A12 "FATAL EXCEPTION" | tee "$out/crash.txt") && { cat "$out/crash.txt"; exit 1; }
+    v=$(sed -n 's/.*Web view \([0-9]*\).*/\1/p' "$out/$1.txt" | tail -1)
+    if [ -n "$v" ] && [ "$v" -lt 111 ]; then
+      sleep 3; adb exec-out screencap -p > "$out/$1.png"; adb shell uiautomator dump /sdcard/w.xml > /dev/null; adb shell cat /sdcard/w.xml | grep -q "JARVIS needs a newer" || { echo "No explanation on the screen"; exit 1; }
+      say "$1: web view $v is too old, and the screen says how to update it"; return
+    fi
+    if grep -q "Speech is ready" "$out/$1.txt"; then sleep 5; adb exec-out screencap -p > "$out/$1.png"; say "$1: web view $v, $(grep -o 'Speech is ready.*' "$out/$1.txt" | tail -1)"; return; fi
+    sleep 2
+  done; echo "Did not start:"; adb logcat -d | tail -80; exit 1
+}
+start first
+first=$(adb shell dumpsys package $app | sed -n 's/.*firstInstallTime=//p' | head -1)
+adb shell am force-stop $app; timeout 300 adb install -r "$1"; [ "$(adb shell dumpsys package $app | sed -n 's/.*firstInstallTime=//p' | head -1)" = "$first" ]; say "Updated over the old one"
+start updated
+adb uninstall $app; ! installed; say "Uninstalled"

@@ -114,7 +114,25 @@ jobs:
         if: success() || failure()
         with: { name: android-results, path: jarvis/test-results/android, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
+        with: { name: emulator-release, path: "${{ runner.temp }}/emulator-release.apk", retention-days: 3 }
+      - uses: actions/upload-artifact@v4
         with: { name: Orion-JARVIS-android, path: "${{ runner.temp }}/out/*.apk", retention-days: 30 }
+
+  # Installing and starting on the oldest supported Android, on versions in between, and on the newest.
+  android-versions:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { api: [26, 29, 33, 36] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: emulator-release, path: "${{ runner.temp }}/apk" }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bash scripts/android-install-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" ${{ matrix.api }}
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "android-${{ matrix.api }}-results", path: jarvis/test-results/install, if-no-files-found: ignore }
 
   # Lights, plugs, blinds and buttons, on a real Home Assistant.
   devices:
@@ -153,7 +171,7 @@ jobs:
 
   # Publishes the installers once per version, only after every test has passed. Raise the version in package.json for a new one.
   release:
-    needs: [windows, web, android, devices]
+    needs: [windows, web, android, android-versions, devices]
     if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'claude/modest-noether-p7x6sk')
     runs-on: ubuntu-latest
     permissions: { contents: write }

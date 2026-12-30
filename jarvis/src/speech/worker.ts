@@ -17,7 +17,7 @@ export class SpeechEngine {
   constructor(private out: (m: SpeechOut) => void) {}
 
   init(m: Extract<SpeechIn, { t: "init" }>) {
-    const t0 = Date.now(), K = path.join(m.models, "kws"), A = path.join(m.models, "asr");
+    const t0 = Date.now(), K = path.join(m.models, "kws"), A = path.join(m.models, "moonshine");
     const f = (d: string, re: RegExp) => { const x = fs.readdirSync(d).find((n) => re.test(n)); if (!x) throw new Error(`speech model file missing in ${path.basename(d)}`); return path.join(d, x); };
     // Lower threshold and higher boost = easier to wake.
     const s = Math.max(0, Math.min(1, m.wake)), boost = (1.5 + 1.9 * s).toFixed(2), thr = (0.3 - 0.31 * s < 0.03 ? 0.03 : 0.3 - 0.31 * s).toFixed(3);
@@ -26,7 +26,7 @@ export class SpeechEngine {
     this.kws = new sherpa.KeywordSpotter({ featConfig: { sampleRate: SR, featureDim: 80 }, modelConfig: { transducer: { encoder: f(K, /^encoder/), decoder: f(K, /^decoder/), joiner: f(K, /^joiner/) }, tokens: path.join(K, "tokens.txt"), numThreads: 1, provider: "cpu" }, keywordsFile: kw });
     this.ks = this.kws.createStream();
     this.vad = new sherpa.Vad({ sileroVad: { model: path.join(m.models, "silero_vad.onnx"), threshold: 0.45, minSpeechDuration: 0.12, minSilenceDuration: 0.5, maxSpeechDuration: 14, windowSize: 512 }, sampleRate: SR, numThreads: 1, provider: "cpu", debug: false }, 30);
-    this.asr = new sherpa.OfflineRecognizer({ featConfig: { sampleRate: SR, featureDim: 80 }, modelConfig: { moonshine: { preprocessor: path.join(A, "preprocess.onnx"), encoder: path.join(A, "encode.int8.onnx"), uncachedDecoder: path.join(A, "uncached_decode.int8.onnx"), cachedDecoder: path.join(A, "cached_decode.int8.onnx") }, tokens: path.join(A, "tokens.txt"), numThreads: 2, provider: "cpu", debug: false } });
+    this.asr = new sherpa.OfflineRecognizer({ featConfig: { sampleRate: SR, featureDim: 80 }, modelConfig: { moonshine: { encoder: path.join(A, "encoder_model.ort"), mergedDecoder: path.join(A, "decoder_model_merged.ort") }, tokens: path.join(A, "tokens.txt"), numThreads: 2, provider: "cpu", debug: false } });
     if (m.check) this.check(m.check);
     if (m.clap) this.clap.cfg = { ...this.clap.cfg, ...m.clap };
     this.out({ t: "ready", ms: Date.now() - t0 });

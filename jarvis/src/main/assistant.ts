@@ -1,12 +1,15 @@
 // Turns what was heard into actions and replies. Voice and gestures meet here.
 import type { ActionEngine, Approver, Execution, Source } from "../core/engine";
 import { restrictedReason } from "../core/engine";
-import { parse, stripWake, clean, type UiCommand } from "../core/intents";
+import { soundsLike } from "../core/hearing";
+import { parse, stripWake, clean, type Parsed, type UiCommand } from "../core/intents";
 import type { Ai } from "./ai";
 
 export type Phase = "idle" | "listening" | "thinking" | "executing" | "approval";
 export type Turn = { id: number; role: "user" | "assistant" | "note"; text: string; at: number; via?: Source; ms?: number };
 export type AssistantDeps = {
+  /** Is there an app with this name? Lets a misheard "open ..." be recognised as misheard. */
+  knowsApp?: (name: string) => Promise<boolean>;
   engine: ActionEngine; ai: Ai | null; aiEnabled: () => boolean; honorific: () => string;
   say: (text: string) => void; hush: () => void; ui: (c: UiCommand) => Promise<string | null>; activate: (how: string) => void;
   onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
@@ -54,10 +57,19 @@ export class Assistant {
     try { const e = await this.d.engine.request(tool, args, source); this.d.onExecuted?.(e); if (e.risk > 1 || e.status === "failed") this.say(e.result ?? ""); return e; } finally { this.busy--; this.phase(); }
   }
 
+  /** A sentence that means nothing may be a known one, misheard. With an AI connected only near-identical sounds count, because the AI can answer the rest. */
+  private async reheard(text: string, p: Parsed): Promise<Parsed> {
+    const open = p.kind === "tools" && p.intents.length === 1 && p.intents[0].tool === "app.launch" ? String(p.intents[0].args.name) : null;
+    if (p.kind !== "unknown" && !(open && this.d.knowsApp && !(await this.d.knowsApp(open).catch(() => true)))) return p;
+    const phone = !!this.d.phone, read = (s: string) => parse(s, { phone }), key = (s: string) => JSON.stringify(read(s));
+    const s = soundsLike(text, phone, (a, b) => key(a) === key(b), this.d.ai?.ready && this.d.aiEnabled() ? 0.15 : 0.3);
+    return s ? read(s) : p;
+  }
+
   async hear(text: string, source: Source = "voice"): Promise<void> {
     const t0 = Date.now(); if (this.greetTimer) { clearTimeout(this.greetTimer); this.greetTimer = null; }
     const pending = this.d.engine.pending(), { addressed, rest } = stripWake(text);
-    const p = parse(rest, { pending: !!pending, phone: !!this.d.phone });
+    let p = parse(rest, { pending: !!pending, phone: !!this.d.phone });
     if (rest || addressed) this.turn("user", text, { via: source });
 
     if (p.kind === "approve") { this.approve("voice", p.text); return; }
@@ -75,6 +87,7 @@ export class Assistant {
 
     this.busy++; this.d.onPhase("thinking");
     try {
+      if (source === "voice") p = await this.reheard(rest, p);
       if (p.kind === "ui") { const r = await this.d.ui(p.command); if (r) this.say(r, { ms: Date.now() - t0 }); }
       else if (p.kind === "tools") {
         const said: string[] = [];

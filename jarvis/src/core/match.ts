@@ -13,6 +13,7 @@ export function similarity(spoken: string, name: string): number {
   const a0 = norm(spoken), b = norm(name), a = ALIAS[a0] ?? a0;
   if (!a || !b) return 0;
   if (a === b || a0 === b) return 1;
+  if (a0.length > 4 && a0.replace(/ /g, "") === b.replace(/ /g, "")) return 0.98; // "you tube", "what s app"
   const aw = a.split(" "), bw = b.split(" ");
   const inter = aw.filter((x) => bw.includes(x)).length;
   if (inter === aw.length) return 0.8 + 0.15 * (aw.length / bw.length);

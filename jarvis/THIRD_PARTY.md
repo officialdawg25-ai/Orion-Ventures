@@ -7,7 +7,8 @@
 | sherpa-onnx, ONNX Runtime | Speech runtime | Apache-2.0, MIT |
 | Zipformer keyword model (GigaSpeech) | Wake word | Apache-2.0 (k2-fsa). GigaSpeech itself is licensed for research; review before selling this product |
 | Silero VAD | Speech detection | MIT |
-| Moonshine base and tiny (English) | Speech recognition | MIT |
+| Moonshine base (English) | Speech recognition on Windows | MIT |
+| Zipformer model (GigaSpeech, 2023-12-12) | Speech recognition on Android | Apache-2.0 (k2-fsa). GigaSpeech itself is licensed for research; review before selling this product |
 | AndroidX libraries | Android app | Apache-2.0 |
 | React, Three.js, Zod, Claude SDK | Interface, validation, AI client | MIT |
 | Saira | Typeface | SIL OFL 1.1 |

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
             v.updatePadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
         val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        Log.i(TAG, "Web view $version")
         if (version < 111) { root.addView(TextView(this).apply { setText(R.string.old_webview); textSize = 18f; setPadding(48, 96, 48, 48); setTextColor(0xFFDFE9F0.toInt()) }); return }
 
         phone = PhoneControl(this) { i -> onMain { startActivity(i) } }
@@ -171,7 +172,7 @@ class MainActivity : ComponentActivity() {
         speech.post {
             guarded {
                 val t = SystemClock.elapsedRealtime()
-                val e = engine ?: SpeechEngine(applicationContext) { x ->
+                val e = engine ?: SpeechEngine(applicationContext, { phone.apps().let { a -> List(a.length()) { a.getJSONObject(it).getString("name") } } }) { x ->
                     event(when (x) { is SpeechEngine.Wake -> JSONObject().put("t", "wake"); is SpeechEngine.Active -> JSONObject().put("t", "vad").put("active", x.on); is SpeechEngine.Listening -> JSONObject().put("t", "listening").put("on", x.on); is SpeechEngine.Text -> JSONObject().put("t", "text").put("text", x.text) })
                 }
                 e.start(wake); engine = e
