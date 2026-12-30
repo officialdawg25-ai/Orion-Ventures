@@ -23,7 +23,7 @@ export class Devices {
   private async api<T>(path: string, body?: object): Promise<T> {
     const c = this.cfg(), base = homeUrl(c.url); if (!base || !c.token) throw new Error("No connected devices are set up. Add your Home Assistant in settings");
     let r: Response; try { r = await fetch(`${base}/api/${path}`, { method: body ? "POST" : "GET", redirect: "error", headers: { authorization: `Bearer ${c.token}`, "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) }); } catch { throw new Error("I can't reach your Home Assistant"); }
-    if (r.status === 401 || r.status === 403) throw new Error("Home Assistant rejected the access key"); if (!r.ok) throw new Error(`Home Assistant answered with an error (${r.status})`);
+    if (r.status === 401) throw new Error("Home Assistant rejected the access key"); if (r.status === 403) throw new Error("Home Assistant refused this computer. It may have blocked its address after failed sign-ins"); if (!r.ok) throw new Error(`Home Assistant answered with an error (${r.status})`);
     return r.json() as Promise<T>;
   }
   async list(): Promise<Device[]> {

@@ -8,7 +8,8 @@ export class GitHub {
   private async api<T>(path: string, body?: object): Promise<T> {
     const t = this.token(); let r: Response;
     try { r = await fetch(`${this.base}/${path}`, { method: body ? "POST" : "GET", headers: { accept: "application/vnd.github+json", "user-agent": "orion-jarvis", "x-github-api-version": "2022-11-28", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) }); } catch { throw new Error("I can't reach GitHub"); }
-    if (r.status === 401) throw new Error("GitHub rejected the access key"); if (r.status === 403 || r.status === 429) throw new Error(t ? "GitHub doesn't allow that with this access key, or it has had too many requests" : "GitHub has had too many requests from here. An access key in settings raises the limit");
+    if (r.status === 401) throw new Error("GitHub rejected the access key"); if (r.status === 429 || (r.status === 403 && (r.headers.get("x-ratelimit-remaining") === "0" || r.headers.has("retry-after")))) throw new Error(`GitHub has had too many requests from here. ${t ? "Try again later" : "An access key in settings raises the limit"}`);
+    if (r.status === 403) throw new Error(t ? "GitHub doesn't allow that with this access key" : "GitHub refused that request");
     if (r.status === 404) throw new Error(t ? "GitHub has no such repository, or the key can't see it" : "GitHub shows no such public repository. A private one needs an access key in settings"); if (!r.ok) throw new Error(`GitHub answered with an error (${r.status})`);
     return r.json() as Promise<T>;
   }
