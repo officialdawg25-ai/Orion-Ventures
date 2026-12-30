@@ -1,0 +1,49 @@
+# Builds the Rigel Android app. Download the APK from the run's "Artifacts".
+# Optional secrets ANDROID_KEYSTORE_BASE64 (key alias "rigel") and ANDROID_KEYSTORE_PASSWORD give a signed
+# release build, which the site can vouch for so it opens without a browser bar. See docs/rigel/ANDROID.md.
+name: Android app
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RIGEL_HOST: ${{ vars.RIGEL_HOST }}
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      RIGEL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build
+        working-directory: android
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export RIGEL_KEYSTORE_FILE="$RUNNER_TEMP/rigel.keystore"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RIGEL_KEYSTORE_FILE"
+            gradle :app:assembleRelease --no-daemon
+            fingerprint=$(keytool -list -v -keystore "$RIGEL_KEYSTORE_FILE" -storepass "$RIGEL_KEYSTORE_PASSWORD" -alias rigel | awk -F': ' '/SHA256:/{print $2}')
+            { echo 'Put this in public/.well-known/assetlinks.json:'; echo '```json'
+              echo "[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"ventures.orion.rigel\",\"sha256_cert_fingerprints\":[\"$fingerprint\"]}}]"
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rigel-android
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

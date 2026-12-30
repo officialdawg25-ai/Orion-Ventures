@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.0";
 import { createIssue, deploymentState, fetchStatus } from "../_shared/rigel/connectors.ts";
+import { logErrors, sendEmail } from "../_shared/rigel/outside.ts";
 import { placeCall, twilioConfig } from "../_shared/rigel/phone.ts";
 import { probeAllowed } from "../_shared/core/probe.ts";
 
@@ -106,6 +107,85 @@ async function ring(admin: SupabaseClient, pid: string, userId: string, phone: s
   return { ok: true as const, callId: call.id as string };
 }
 
+const logProjects = (subs: Sub[]) => subs.flatMap((s) => {
+  const ref = env(`ORION_LOG_${s.code.toUpperCase()}_REF`);
+  return ref ? [{ s, ref }] : [];
+});
+/** Server errors in the last hour that raise an alert. */
+const LOG_THRESHOLD = 5;
+
+export async function refreshLogs(admin: SupabaseClient, pid: string) {
+  const token = env("SUPABASE_LOGS_TOKEN");
+  const projects = token ? logProjects(await subsidiaries(admin, pid)) : [];
+  const errors: string[] = [];
+  let checked = 0;
+  for (const { s, ref } of projects) {
+    const r = await logErrors(ref, token!, env("SUPABASE_API_BASE") ?? "https://api.supabase.com");
+    if ("error" in r) { errors.push(`${s.code}: ${r.error}`); continue; }
+    checked++;
+    const key = `logs:${s.code}`;
+    if (r.errors >= LOG_THRESHOLD) {
+      await admin.rpc("rigel_raise_alert", {
+        p_portfolio_id: pid, p_subsidiary_id: s.id, p_dedup_key: key, p_category: "infrastructure", p_severity: r.errors >= LOG_THRESHOLD * 10 ? "critical" : "warning",
+        p_title: `${s.name}: server errors in the logs`, p_what: `${r.errors} server errors in the last hour, mostly ${r.paths[0]?.path ?? "unknown"}.`,
+        p_why: "Members are seeing failures.", p_evidence: [{ source: "supabase_logs", paths: r.paths }], p_recommended: "Open the project's logs for these paths.", p_requires_human: true,
+      });
+    } else {
+      await admin.rpc("rigel_resolve_alert", { p_portfolio_id: pid, p_dedup_key: key, p_note: `${r.errors} server errors in the last hour.` });
+    }
+  }
+  return { configured: projects.length > 0, checked, errors };
+}
+
+const owners = async (admin: SupabaseClient, pid: string) =>
+  ((await admin.from("portfolio_memberships").select("user_id").eq("portfolio_id", pid).eq("role", "owner").eq("status", "active")).data ?? []).map((m) => m.user_id as string);
+
+export async function refreshCalendar(admin: SupabaseClient, pid: string) {
+  const url = env("RIGEL_CALENDAR_ICS_URL");
+  if (!url) return { configured: false, events: 0 };
+  if (!probeAllowed(url) && !insecureStatus()) return { configured: true, events: 0, error: "calendar address not allowed" };
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return { configured: true, events: 0, error: `calendar ${res.status}` };
+  const text = await res.text();
+  if (text.length > 5_000_000) return { configured: true, events: 0, error: "calendar too large" };
+  const { parseCalendar } = await import("../_shared/rigel/calendar.ts");
+  const events = parseCalendar(text, new Date(Date.now() - 3_600_000), new Date(Date.now() + 8 * 86_400_000));
+  const fetched = new Date().toISOString();
+  for (const user_id of await owners(admin, pid)) {
+    if (events.length) await admin.from("core_calendar_events").upsert(events.map((e) => ({ portfolio_id: pid, user_id, ...e, fetched_at: fetched })));
+    // Whatever the feed no longer holds was cancelled or moved.
+    await admin.from("core_calendar_events").delete().eq("portfolio_id", pid).eq("user_id", user_id).lt("fetched_at", fetched);
+  }
+  return { configured: true, events: events.length };
+}
+
+const mailer = () => {
+  const apiKey = env("RESEND_API_KEY"), from = env("RIGEL_EMAIL_FROM");
+  return apiKey && from ? { apiKey, from, base: env("RESEND_API_BASE") ?? "https://api.resend.com" } : null;
+};
+
+/** Emails new alerts, approvals and briefings to members who switched this on, at their own sign-in address. */
+export async function emailNotifications(admin: SupabaseClient, pid: string) {
+  const mail = mailer();
+  if (!mail) return { configured: false, sent: 0 };
+  const users = ((await admin.from("core_email_prefs").select("user_id").eq("portfolio_id", pid).eq("enabled", true)).data ?? []).map((p) => p.user_id as string);
+  if (!users.length) return { configured: true, sent: 0 };
+  const { data: notes } = await admin.from("notifications").select("id, user_id, title, body")
+    .eq("portfolio_id", pid).in("user_id", users).is("emailed_at", null).in("kind", ["core_alert", "core_briefing", "approval_required"])
+    .gt("created_at", new Date(Date.now() - 3_600_000).toISOString()).limit(20);
+  let sent = 0;
+  for (const n of notes ?? []) {
+    const { data } = await admin.auth.admin.getUserById(n.user_id as string);
+    const to = data.user?.email;
+    if (!to) continue;
+    const out = await sendEmail({ from: mail.from, to, subject: `Rigel: ${n.title}`, text: `${n.title}\n\n${n.body ?? ""}`, key: `note-${n.id}` }, mail.apiKey, mail.base);
+    if ("error" in out) { console.error("email_failed", out.error); continue; }
+    sent++;
+    await admin.from("notifications").update({ emailed_at: new Date().toISOString() }).eq("id", n.id);
+  }
+  return { configured: true, sent };
+}
+
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
 
 /** Sends new core notifications to the browsers and phones their owner subscribed. */
@@ -145,9 +225,10 @@ export type RigelDeps = {
 };
 
 export async function handleRigel(action: string, body: Record<string, unknown>, d: RigelDeps): Promise<Result | null> {
-  if (!["core_call_me", "core_refresh", "core_create_issue", "core_capabilities"].includes(action)) return null;
+  if (!["core_call_me", "core_refresh", "core_create_issue", "core_capabilities", "core_send_email", "core_discard_email"].includes(action)) return null;
   const pid = String(body.portfolio_id ?? "");
-  const roles = action === "core_capabilities" ? ["owner", "admin", "editor", "viewer"] : ["owner", "admin"];
+  // Only the owner sends mail in the company's name.
+  const roles = action === "core_capabilities" ? ["owner", "admin", "editor", "viewer"] : action === "core_send_email" ? ["owner"] : ["owner", "admin"];
   if (!UUID.test(pid) || !(await d.requireRole(pid, roles))) return fail(403, "access_denied");
 
   if (action === "core_capabilities") {
@@ -155,11 +236,14 @@ export async function handleRigel(action: string, body: Record<string, unknown>,
     return { status: 200, body: {
       phone: twilioConfig(env).config !== null, phone_missing: twilioConfig(env).missing,
       push_public_key: env("VAPID_PRIVATE_KEY") && env("VAPID_SUBJECT") ? env("VAPID_PUBLIC_KEY") ?? null : null,
+      email: mailer() !== null, calendar: Boolean(env("RIGEL_CALENDAR_ICS_URL")),
+      log_projects: env("SUPABASE_LOGS_TOKEN") ? logProjects(subs).map((p) => p.s.code) : [],
       github: Boolean(env("GITHUB_TOKEN")), status_endpoints: subs.filter((s) => statusSource(s.code)).map((s) => s.code),
     } };
   }
   if (action === "core_refresh") {
-    return { status: 200, body: { deployments: await refreshDeployments(d.admin, pid), reports: await refreshReports(d.admin, pid) } };
+    return { status: 200, body: { deployments: await refreshDeployments(d.admin, pid), reports: await refreshReports(d.admin, pid), logs: await refreshLogs(d.admin, pid),
+      calendar: await refreshCalendar(d.admin, pid).catch(() => ({ configured: true, events: 0, error: "calendar unreadable" })) } };
   }
   if (action === "core_call_me") {
     const { data: contact } = await d.admin.from("core_contacts").select("phone").eq("portfolio_id", pid).eq("user_id", d.userId).maybeSingle();
@@ -169,6 +253,25 @@ export async function handleRigel(action: string, body: Record<string, unknown>,
     if ((count ?? 0) >= 5) return fail(429, "too_many_calls");
     const out = await ring(d.admin, pid, d.userId, contact.phone as string, "test", null);
     return out.ok ? { status: 200, body: { call_id: out.callId, status: "placed" } } : fail(out.error.startsWith("phone_not_configured") ? 503 : 502, out.error);
+  }
+
+  if (action === "core_send_email" || action === "core_discard_email") {
+    const emailId = String(body.email_id ?? "");
+    if (!UUID.test(emailId)) return fail(400, "invalid_request");
+    if (action === "core_discard_email") {
+      await d.admin.from("core_emails").update({ status: "discarded" }).eq("id", emailId).eq("portfolio_id", pid).in("status", ["draft", "failed"]);
+      return { status: 200, body: { status: "discarded" } };
+    }
+    const mail = mailer();
+    if (!mail) return fail(503, "email_not_configured");
+    // Claiming the draft first means two presses cannot send it twice.
+    const { data: draft } = await d.admin.from("core_emails").update({ status: "sending", approved_by: d.userId })
+      .eq("id", emailId).eq("portfolio_id", pid).in("status", ["draft", "failed"]).select("to_address, subject, body").maybeSingle();
+    if (!draft) return fail(409, "email_not_ready");
+    const out = await sendEmail({ from: mail.from, to: draft.to_address as string, subject: draft.subject as string, text: draft.body as string, key: emailId }, mail.apiKey, mail.base);
+    const ok = "id" in out;
+    await d.admin.from("core_emails").update({ status: ok ? "sent" : "failed", error: ok ? "" : out.error, sent_at: ok ? new Date().toISOString() : null }).eq("id", emailId);
+    return ok ? { status: 200, body: { status: "sent" } } : fail(502, "email_not_sent", { detail: out.error });
   }
 
   // core_create_issue

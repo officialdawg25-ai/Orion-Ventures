@@ -12,7 +12,7 @@ export type Contact = {
   quiet_start: number; quiet_end: number; max_calls_per_day: number; locked_until: string | null;
 };
 export type CoreCall = { id: string; reason: string; direction: string; status: string; outcome: string; error: string; created_at: string };
-export type Capabilities = { phone: boolean; phone_missing: string[]; push_public_key: string | null; github: boolean; status_endpoints: string[] };
+export type Capabilities = { phone: boolean; phone_missing: string[]; push_public_key: string | null; github: boolean; status_endpoints: string[]; email?: boolean; calendar?: boolean; log_projects?: string[] };
 export type Deployment = { subsidiary_id: string; commit_sha: string; state: string; failing: string[]; url: string; checked_at: string };
 export type Report = { subsidiary_id: string; reported_at: string; metrics: { key: string; label: string; value: number; unit: string }[] };
 export type ActionRow = { id: string; task_ref: string; description: string; status: string; authority_level: number };
@@ -66,3 +66,25 @@ export async function enablePush(publicKey: string): Promise<void> {
   const { error } = await client().from("push_subscriptions").insert({ endpoint: json.endpoint, p256dh: json.keys?.p256dh, auth: json.keys?.auth });
   if (error && error.code !== "23505") throw error;
 }
+
+export type Email = { id: string; to_address: string; subject: string; body: string; status: string; error: string; created_at: string };
+export const listEmails = (pid: string) =>
+  rows<Email>(client().from("core_emails").select("id, to_address, subject, body, status, error, created_at").eq("portfolio_id", pid).neq("status", "discarded").order("created_at", { ascending: false }).limit(10));
+export async function draftEmail(pid: string, to: string, subject: string, body: string) {
+  const { error } = await client().from("core_emails").insert({ portfolio_id: pid, to_address: to, subject, body });
+  if (error) throw error;
+}
+export const sendDraft = (pid: string, emailId: string) => invokeBoardroom({ action: "core_send_email", portfolio_id: pid, email_id: emailId });
+export const discardDraft = (pid: string, emailId: string) => invokeBoardroom({ action: "core_discard_email", portfolio_id: pid, email_id: emailId });
+export async function getEmailAlerts(pid: string): Promise<boolean> {
+  const { data, error } = await client().from("core_email_prefs").select("enabled").eq("portfolio_id", pid).maybeSingle();
+  if (error) throw error;
+  return Boolean((data as { enabled?: boolean } | null)?.enabled);
+}
+export async function setEmailAlerts(pid: string, enabled: boolean) {
+  const { error } = await client().from("core_email_prefs").upsert({ portfolio_id: pid, enabled }, { onConflict: "portfolio_id,user_id" });
+  if (error) throw error;
+}
+export type CalendarEvent = { title: string; starts_at: string; all_day: boolean };
+export const listCalendar = (pid: string) =>
+  rows<CalendarEvent>(client().from("core_calendar_events").select("title, starts_at, all_day").eq("portfolio_id", pid).gt("ends_at", new Date().toISOString()).order("starts_at").limit(10));

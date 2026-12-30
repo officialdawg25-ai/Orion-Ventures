@@ -10,7 +10,7 @@ sign-in, the model, Twilio, GitHub and the company endpoints. **Orion's producti
 | Intent routing to executives, follow-up focus, subsidiary detection | IMPLEMENTED AND VERIFIED | `src/core/core.test.ts`, using the prompt's example phrases |
 | Answers from records (briefing, situation, technical, approvals, alerts, capability, coordination, memory, refusals) | IMPLEMENTED AND VERIFIED | Unit tests, plus output from real local database functions |
 | Grounded model answers | IMPLEMENTED BUT NOT FULLY VERIFIED | Run end to end through the real edge function, PostgREST and Postgres (`test-e2e-core.sh`) with a stand-in provider: budget, ledger, invented evidence dropped, approval floor, failure fallback. Never run against a live model |
-| Financial answers | IMPLEMENTED AND VERIFIED (as a refusal) | No financial system is connected, and the core says so |
+| Financial answers | IMPLEMENTED AND VERIFIED (locally) | Quotes only what a company app reported, labelled as not bank figures; otherwise says nothing is connected |
 | Legal analysis labelled as not legal advice | IMPLEMENTED AND VERIFIED | Unit test |
 | Health probes, classification, backoff, SSRF guard | IMPLEMENTED BUT NOT FULLY VERIFIED | Unit- and database-tested. Not run from a deployed function. Only `noctra-hours.pages.dev` was probed, from the sandbox (HTTP 200) |
 | Deduplicated, escalating alerts with notifications | IMPLEMENTED AND VERIFIED | Database tests |
@@ -23,17 +23,19 @@ sign-in, the model, Twilio, GitHub and the company endpoints. **Orion's producti
 | Autonomy levels L1–L3 | IMPLEMENTED AND VERIFIED (settings and guards) | Only the owner may set L3. L3 adds no execution powers beyond the scheduled cycle |
 | Command Centre UI (six views, dark graphite) | IMPLEMENTED AND VERIFIED | Component tests and screenshots against a stubbed backend |
 | Voice: recognition, speech, interruption, wake word, rate, voice, language | IMPLEMENTED BUT NOT FULLY VERIFIED | Consent and microphone start are tested in jsdom. Not tested with a real microphone |
-| Android and desktop | IMPLEMENTED BUT NOT FULLY VERIFIED | Installable web app (manifest, service worker). Not tried on a physical phone. A native app is PROPOSED |
-| Revenue and other company figures (VYBE, Learnora, DAWG, CozyWash, Ocean Breeze; all finances) | PROPOSED | No endpoint or financial system connected |
+| Android and desktop | IMPLEMENTED BUT NOT FULLY VERIFIED | Installable web app, and an Android app built by CI (`android.yml`). Not tried on a physical phone |
+| Bank and accounting figures (expenses, cash) | PROPOSED | No financial system connected |
 | Outbound and inbound phone calls, PIN, keypad approval, spoken questions | IMPLEMENTED BUT NOT FULLY VERIFIED | End to end with signed stand-in Twilio requests. No real call has been placed |
 | Push notifications | IMPLEMENTED BUT NOT FULLY VERIFIED | Registration and sending code. No notification has reached a device |
 | Build status per company, alerts that clear themselves | IMPLEMENTED BUT NOT FULLY VERIFIED | End to end against a stand-in GitHub |
-| Company-reported figures (Noctra Hours, AI Pulse Grow) | IMPLEMENTED BUT NOT FULLY VERIFIED | Both endpoints written; Rigel's reader tested against a stand-in. Not switched on |
+| Company-reported figures and sales (all seven companies) | IMPLEMENTED BUT NOT FULLY VERIFIED | Endpoints written; VYBE, Learnora, DAWG, CozyWash and Ocean Breeze queries run against local databases built from their migrations. None deployed |
+| Error logs from Supabase projects | IMPLEMENTED BUT NOT FULLY VERIFIED | Against a stand-in of the logs API |
+| Calendar (read-only iCal) | IMPLEMENTED BUT NOT FULLY VERIFIED | Against a stand-in feed |
+| Email: own alerts, and drafts the owner sends | IMPLEMENTED BUT NOT FULLY VERIFIED | Against a stand-in of the provider |
 | Execution: approved action to GitHub issue | IMPLEMENTED BUT NOT FULLY VERIFIED | End to end against a stand-in GitHub: approval required, never twice |
 | Rate limit, model circuit breaker, burst handling, backup and restore | IMPLEMENTED AND VERIFIED (locally) | End-to-end and restore drill in CI |
 | One-step production deploy | IMPLEMENTED BUT NOT FULLY VERIFIED | `deploy-rigel.yml` has never run |
-| Application logs, database load | PROPOSED | |
-| Email and calendar for Communications | PROPOSED | |
+| Database load, Cloudflare logs | PROPOSED | |
 | Orion production database | BLOCKED | The connected Supabase account has no permission on `blbtppjqbpcuoivvqqhe` |
 | Model gateway | BLOCKED | No provider key is configured |
 
