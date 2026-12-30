@@ -9,4 +9,5 @@ document.body.classList.add("phone", native ? "android" : "web");
 window.jarvis = native ? (await import("./android")).android(native) : (await import("./web")).web(__VERSION__);
 const [{ App }, { boot }] = await Promise.all([import("../renderer/App"), import("../renderer/app-core")]);
 createRoot(document.getElementById("root")!).render(<App />);
+dispatchEvent(new Event("jarvis:ready"));
 void boot();
