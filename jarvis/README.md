@@ -1,0 +1,75 @@
+# Orion JARVIS
+
+A hands-free assistant. Speak to it, or use your hands in front of the camera, and it operates the real device. There are three versions:
+
+| Version | Get it | What it controls |
+|---|---|---|
+| Android 8 or newer | [Orion-JARVIS.apk](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS.apk) | The phone: volume, brightness, flashlight, apps, music, timers, alarms, settings pages |
+| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects |
+| Web page | `/jarvis/` on the Orion Ventures site | Itself only. A browser does not let a page control the device |
+
+In the apps, speech and hand tracking run on your own device. On the web page hand tracking does too, but speech goes through your browser's speech service.
+
+## Install on Android
+
+1. Open the APK link in Chrome on the phone and download it (about 210 MB).
+2. Open the file. Android asks you to allow installs from Chrome: allow it, go back and choose *Install*. If Play Protect warns that it doesn't know the app, choose *More details*, then *Install anyway*.
+3. Open Orion JARVIS and allow the camera and microphone when it asks.
+
+Brightness needs one extra switch, which JARVIS opens for you. The microphone and camera stop when you leave the app, so the wake word works only while JARVIS is on the screen.
+
+## Install on Windows
+
+1. Download and run the setup file. It is not signed yet, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
+2. On first start, allow the microphone and camera. Nothing is switched on before that.
+
+Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, including a built-in one, makes hand tracking much smoother.
+
+## Use on Windows
+
+| Say or do | What happens |
+|---|---|
+| "Jarvis, increase the volume" | Changes it and reads the new level back |
+| "Jarvis, open Visual Studio Code" / "switch to Chrome" / "close Notepad" | Works with real applications; closing asks first |
+| "Jarvis, activate holo desk", or clap twice | Opens the holo desk, where your hands are the pointer |
+| "Jarvis, open my project" | Asks, then opens it in your editor |
+| "Jarvis, what happened to my computer?" | Checks load, memory, disk, battery and the Windows error log |
+| "Jarvis, control the desktop" | Your hand moves the Windows pointer |
+| "Jarvis, shut down the computer" | Needs "confirm shut down", or a held pinch |
+
+| Gesture | Default meaning |
+|---|---|
+| Hold an open palm | Start hand control |
+| Pinch / pinch twice | Select / approve a request |
+| Pinch and hold in empty space | Open the menu around your hand |
+| Pinch and move | Drag a panel, file or project |
+| Pinch a panel with both hands | Resize it |
+| Move two fingers | Scroll |
+| Three fingers up or down / sideways | Volume / previous or next window |
+| Thumb up / thumb down | Approve / reject |
+| Hold a fist | Stop hand control |
+
+Every mapping, threshold and delay can be changed in *Settings*. *Calibrate reach* fits the pointer to how far you move your hand.
+
+Open questions ("explain what a mutex is") need a Claude API key, entered in *Settings*. Windows encrypts it, and only the desktop process can use it. Everything in the tables above works without one.
+
+## Use on a phone
+
+"Jarvis, increase the volume", "set brightness to 60 percent", "turn on the flashlight", "open WhatsApp", "set a timer for 10 minutes", "set an alarm for 6:30", "next song", "search for the weather in Lagos", "open Wi-Fi settings", "activate holo desk". Or press **Talk** and leave out the name. The hand gestures are the same, inside JARVIS.
+
+## Develop
+
+```
+npm ci
+npm run models      # downloads the hand and speech models and checks their fingerprints
+npm run build
+npm start
+npm test            # logic
+npm run test:e2e    # the whole app on a private Linux desktop (needs Xvfb, openbox, pulseaudio, xdotool, wmctrl, xterm, xev, ffmpeg)
+npm run test:windows
+npm run dist        # Windows installer
+npm run build:phone # the web page
+npm run android:assets && gradle -p android :app:assembleDebug   # the Android app, needs the Android SDK
+```
+
+See [docs/REPORT.md](docs/REPORT.md) for the design, the security model, the test results and what is not proven yet.

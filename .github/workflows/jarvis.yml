@@ -1,0 +1,151 @@
+name: JARVIS
+on:
+  push: { paths: ["jarvis/**", "public/_headers", "wrangler.jsonc", ".github/workflows/jarvis.yml"] }
+  workflow_dispatch:
+  pull_request: { paths: ["jarvis/**", ".github/workflows/jarvis.yml"] }
+permissions: { contents: read }
+concurrency: { group: "jarvis-${{ github.ref }}", cancel-in-progress: true }
+defaults: { run: { working-directory: jarvis } }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
+      - uses: actions/cache@v4
+        with: { path: jarvis/.cache/models, key: "models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
+      - run: npm ci
+      - run: npm run models
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Native companion on Windows
+        run: npx vitest run -c vitest.windows.config.ts native
+      - name: Application on Windows
+        if: success() || failure()
+        run: npx vitest run -c vitest.windows.config.ts app
+      - name: Installer
+        if: success() || failure()
+        run: npx electron-builder --win --x64 --publish never
+      - name: Install it and run its self-test
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $e = Get-ChildItem release -Filter "*Setup*.exe" | Select-Object -First 1
+          Start-Process $e.FullName -ArgumentList "/S" -Wait
+          $x = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Orion JARVIS.exe" | Select-Object -First 1
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          $p = Start-Process $x.FullName -ArgumentList "--self-test=$PWD\test-results\installed.json" -PassThru; $p.WaitForExit(60000) | Out-Null
+          Get-Content test-results\installed.json
+          $r = Get-Content test-results\installed.json | ConvertFrom-Json
+          foreach ($n in "Desktop control", "System sensors", "Speech recognition", "Audit log") { if (-not ($r.checks | Where-Object name -eq $n).ok) { throw "$n failed in the installed app" } }
+          "Installer: {0:N0} MB" -f ($e.Length / 1MB)
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: windows-results, path: jarvis/test-results, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: Orion-JARVIS-installer, path: jarvis/release/*Setup*.exe, retention-days: 30 }
+
+  web:
+    runs-on: ubuntu-24.04 # the newest one Playwright supports
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: node scripts/fetch-models.mjs --web
+      - run: npm run typecheck && npm test
+      - run: npx playwright install --with-deps chromium && sudo apt-get install -y ffmpeg
+      - run: npx vitest run -c vitest.phone.config.ts
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: phone-web-results, path: jarvis/test-results, if-no-files-found: ignore }
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - uses: actions/cache@v4
+        with: { path: jarvis/.cache/models, key: "android-models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
+      - run: npm ci --ignore-scripts
+      - run: npm run android:assets
+      - name: Signing key
+        run: |
+          f="$RUNNER_TEMP/jarvis.keystore"
+          if [ -n "$KEYSTORE_BASE64" ]; then echo "$KEYSTORE_BASE64" | base64 -d > "$f"; p="$KEYSTORE_PASSWORD"; a=rigel; echo "Signed with the saved key." >> "$GITHUB_STEP_SUMMARY"
+          else p=$(openssl rand -hex 16); a=jarvis; keytool -genkeypair -keystore "$f" -storepass "$p" -keypass "$p" -alias jarvis -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Orion Ventures" 2>/dev/null; echo "Signed with a one-time key: a later version will need the old one uninstalled first." >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "::add-mask::$p"; { echo "JARVIS_KEYSTORE_FILE=$f"; echo "JARVIS_KEYSTORE_PASSWORD=$p"; echo "JARVIS_KEY_ALIAS=$a"; } >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: jarvis/android
+        run: |
+          gradle :app:lintRelease :app:assembleRelease --no-daemon --stacktrace
+          mkdir -p "$RUNNER_TEMP/out" && cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/Orion-JARVIS.apk"
+          gradle :app:assembleRelease -Pabi=x86_64 --no-daemon && cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/emulator-release.apk"
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64 --no-daemon
+      - name: Check the package
+        run: |
+          t=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); a="$RUNNER_TEMP/out/Orion-JARVIS.apk"
+          "$t/apksigner" verify --verbose "$a" | head -5; "$t/aapt2" dump badging "$a" | grep -E "^package|^uses-permission|native-code|sdkVersion|targetSdk"
+          "$t/zipalign" -c -P 16 4 "$a" && echo "16 KB page alignment is right"; ls -l "$a"; unzip -l "$a" | grep -E "\.so|\.onnx|\.wasm|\.task"
+      - name: Emulator access
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test on Android
+        run: bash scripts/android-test.sh "$RUNNER_TEMP/emulator-release.apk"
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: android-results, path: jarvis/test-results/android, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: Orion-JARVIS-android, path: "${{ runner.temp }}/out/*.apk", retention-days: 30 }
+
+  # The page at its real address. A branch has a preview address, main has the live one.
+  online:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
+      - run: npm ci --ignore-scripts && node scripts/fetch-models.mjs --web && npm run build:phone
+      - run: npx playwright install --with-deps chromium && sudo apt-get install -y ffmpeg
+      - name: Open the page
+        env: { BRANCH: "${{ github.ref_name }}" }
+        run: |
+          if [ "$BRANCH" = main ]; then h=orion-ventures; else h="$(echo "$BRANCH" | tr '[:upper:]/_.' '[:lower:]---')-orion-ventures"; fi
+          export JARVIS_URL="https://$h.officialdawg25.workers.dev/jarvis/"; echo "$JARVIS_URL" >> "$GITHUB_STEP_SUMMARY"
+          npx vitest run -c vitest.live.config.ts
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: online-results, path: jarvis/test-results/live, if-no-files-found: ignore }
+
+  # Publishes the installers once per version, only after every test has passed. Raise the version in package.json for a new one.
+  release:
+    needs: [windows, web, android]
+    if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'claude/modest-noether-p7x6sk')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: "${{ runner.temp }}/in", pattern: "Orion-JARVIS-*", merge-multiple: true }
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(node -p 'require("./package.json").version'); t="jarvis-v$v"
+          if gh release view "$t" > /dev/null 2>&1; then echo "$t is already published."; exit 0; fi
+          cd "$RUNNER_TEMP/in"; find . -name "*Setup*.exe" -exec mv {} Orion-JARVIS-Setup.exe \; ; find . -mindepth 2 -name "*.apk" -exec mv {} . \;
+          sha256sum Orion-JARVIS.apk Orion-JARVIS-Setup.exe | tee SHA256SUMS.txt
+          gh release create "$t" Orion-JARVIS.apk Orion-JARVIS-Setup.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Orion JARVIS $v" --notes "**Android 8 or newer:** Orion-JARVIS.apk. **Windows 10 or 11 (64-bit):** Orion-JARVIS-Setup.exe. Neither comes from a store, so your device will ask you to confirm the install."

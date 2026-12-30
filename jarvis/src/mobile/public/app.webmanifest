@@ -1,0 +1,1 @@
+{ "name": "Orion JARVIS", "short_name": "JARVIS", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#05080c", "theme_color": "#05080c", "icons": [{ "src": "./icon.png", "sizes": "512x512", "type": "image/png" }] }
