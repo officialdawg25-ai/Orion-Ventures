@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers settings for the Orion site. Branch previews need this file; without it only main could deploy.
+  "name": "orion-ventures",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": true,
+  "keep_vars": true,
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}
