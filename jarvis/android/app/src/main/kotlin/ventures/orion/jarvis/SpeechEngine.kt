@@ -6,9 +6,9 @@ import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
-import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
@@ -22,7 +22,7 @@ import java.util.Locale
  * Offline speech, the same logic as src/speech/worker.ts. Used from one thread only.
  * Sound is held in memory. Speech that is not addressed to JARVIS is discarded without being transcribed.
  */
-class SpeechEngine(private val context: Context, private var out: (Event) -> Unit) {
+class SpeechEngine(private val context: Context, private val appNames: () -> List<String> = { emptyList() }, private var out: (Event) -> Unit) {
     sealed interface Event
     data object Wake : Event
     data class Active(val on: Boolean) : Event
@@ -41,6 +41,7 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
     private var spokeUntil = -1L
     private var active = false
     private var rest = FloatArray(0)
+    private var expected = ""
 
     fun start(sensitivity: Float) {
         // Keyword strength is read from a file, and a model opened from a file can't be mixed with one from the app package.
@@ -54,7 +55,7 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
         val boost = String.format(Locale.ROOT, "%.2f", 1.5 + 1.9 * s)
         val threshold = String.format(Locale.ROOT, "%.3f", maxOf(0.03, 0.3 - 0.31 * s))
         val words = File(dir, "keywords.txt")
-        words.writeText("▁JA R VI S :$boost #$threshold @JARVIS\n▁JA R V IS :$boost #$threshold @JARVIS\n")
+        words.writeText(listOf("▁JA R VI S", "▁JA R V IS", "▁JE R VI S", "▁JE R V IS").joinToString("") { "$it :$boost #$threshold @JARVIS\n" })
         fun model(p: String) = File(dir, dir.list()!!.first { it.startsWith(p) && it.endsWith(".onnx") }).path
         ks?.release(); kws?.release()
         kws = KeywordSpotter(
@@ -73,12 +74,19 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
             OfflineRecognizerConfig(
                 featConfig = FeatureConfig(RATE, 80),
                 modelConfig = OfflineModelConfig(
-                    moonshine = OfflineMoonshineModelConfig("asr/preprocess.onnx", "asr/encode.int8.onnx", "asr/uncached_decode.int8.onnx", "asr/cached_decode.int8.onnx"),
+                    transducer = OfflineTransducerModelConfig(asset("encoder"), asset("decoder"), asset("joiner")),
                     tokens = "asr/tokens.txt",
+                    modelingUnit = "bpe",
+                    bpeVocab = "asr/bpe.vocab",
                     numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
                 ),
+                // Words JARVIS expects are easier to hear. They are a nudge, not a list of what can be said.
+                decodingMethod = "modified_beam_search",
+                hotwordsFile = "hotwords.txt",
+                hotwordsScore = 1.5f,
             ),
         )
+        expected = expect(appNames())
         check()
     }
 
@@ -107,6 +115,12 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
         spokeUntil = n + RATE / 4
         if (armed) armedUntil = maxOf(armedUntil, n + 6L * RATE)
         speakingSince = -1
+    }
+
+    /** Gives back a few hundred megabytes. The engine can't be used afterwards. */
+    fun close() {
+        ks?.release(); kws?.release(); vad?.release(); asr?.release()
+        ks = null; kws = null; vad = null; asr = null
     }
 
     fun reset() {
@@ -149,10 +163,12 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
         val padded = FloatArray(samples.size + RATE * 4 / 10)
         samples.copyInto(padded, RATE / 5)
         val asr = asr!!
-        val stream = asr.createStream()
-        val text = try { stream.acceptWaveform(padded, RATE); asr.decode(stream); asr.getResult(stream).text.trim() } finally { stream.release() }
+        val stream = if (expected.isEmpty()) asr.createStream() else asr.createStream(expected)
+        val text = try { stream.acceptWaveform(padded, RATE); asr.decode(stream); asr.getResult(stream).text.trim().lowercase(Locale.ROOT) } finally { stream.release() }
         if (text.any { it.isLetterOrDigit() }) out(Text(text))
     }
+
+    private fun asset(start: String) = "asr/" + context.assets.list("asr")!!.first { it.startsWith(start) && it.endsWith(".onnx") }
 
     private fun AssetManager.openFd2(path: String): Long = open(path).use { i -> var t = 0L; val b = ByteArray(1 shl 16); while (true) { val r = i.read(b); if (r < 0) break; t += r }; t }
 
@@ -160,6 +176,8 @@ class SpeechEngine(private val context: Context, private var out: (Event) -> Uni
         const val RATE = 16000
         const val WINDOW = 512
         private const val NEVER = -1_000_000_000_000L
+        /** The model spells with capital letters only, so names in other scripts and digits are left out. */
+        fun expect(names: List<String>) = names.map { n -> n.uppercase(Locale.ROOT).replace(Regex("[^A-Z' ]+"), " ").replace(Regex(" +"), " ").trim() }.filter { it.length in 3..30 }.distinct().take(150).joinToString("/")
         fun pcm(b: ByteArray) = FloatArray(b.size / 2) { ((b[it * 2].toInt() and 0xff) or (b[it * 2 + 1].toInt() shl 8)) / 32768f }
     }
 }

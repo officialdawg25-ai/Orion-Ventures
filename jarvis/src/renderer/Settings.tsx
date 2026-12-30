@@ -49,6 +49,7 @@ export function Settings() {
     <Range label="Darken the camera picture" v={s.camera.mirrorDim} min={0} max={1} on={(v) => up("camera", { mirrorDim: v })} />
     <Check label="Notice when nobody is there" help="Uses movement only. It cannot recognise anyone." v={s.camera.presence} on={(v) => up("camera", { presence: v, ...(v ? {} : { welcome: false }) })} />
     {!phone && <Check label="Greet me when I arrive" help="The camera then stays on while JARVIS is hidden, and its mark stays on your screen. It reacts to anyone who comes in." v={s.camera.welcome} on={(v) => up("camera", { welcome: v, ...(v ? { presence: true, allowed: true } : {}) })} />}
+    {phone && <Range label="Rest when unused" help="Without a hand, a touch or a command for this long, the camera stops and the screen may switch off." v={s.care.restMin} min={0} max={30} step={1} show={(n) => (n ? `${n} min` : "Never")} on={(v) => up("care", { restMin: v })} />}
     <Row label="Hand that moves the pointer"><select value={g.dominant} onChange={(e) => up("gestures", { dominant: e.target.value as "Left" })}><option value="Either">Either</option><option>Left</option><option>Right</option></select></Row>
     <Check label="Ask for an open palm first" help="Stops everyday hand movement from doing anything." v={g.requireEngage} on={(v) => up("gestures", { requireEngage: v })} />
     <Range label="Smoothing" v={g.smoothing} min={0} max={1} on={(v) => up("gestures", { smoothing: v })} />

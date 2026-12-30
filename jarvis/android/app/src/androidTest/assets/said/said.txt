@@ -1,0 +1,24 @@
+00.wav	increase the volume
+01.wav	mute the sound
+02.wav	turn on the flashlight
+03.wav	open WhatsApp
+04.wav	set a timer for ten minutes
+05.wav	next song
+06.wav	play some music
+07.wav	open wifi settings
+08.wav	what time is it
+09.wav	open the camera
+10.wav	close the active application
+11.wav	open visual studio code
+12.wav	increase the volume
+13.wav	mute the sound
+14.wav	turn on the flashlight
+15.wav	open WhatsApp
+16.wav	set a timer for ten minutes
+17.wav	next song
+18.wav	play some music
+19.wav	activate holo desk
+20.wav	decrease the volume
+21.wav	how much battery is left
+22.wav	open bluetooth settings
+23.wav	turn off the flashlight

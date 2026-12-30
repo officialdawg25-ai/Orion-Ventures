@@ -62,7 +62,7 @@ typed text, AI (optional) ------------------------------+       |
 
 | Suite | Where | What is real |
 |---|---|---|
-| 204 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
+| 232 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
 | 64 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
 | 8 device tests | A real Home Assistant 2026.2.3 | Light, dimming, plug, blind, button, scene, sensor; a door lock stays locked. The devices behind it are simulated |
 | 10 input and power tests | Windows Server, GitHub Actions | A window of our own records the clicks, drags and scrolls Windows delivers. Tabs in the real Edge. The display page of Settings. A real shutdown and restart, each started and taken back within five seconds. The lock screen |
@@ -81,10 +81,19 @@ The dim-room hand in the reference video was also run through the camera path lo
 
 - Hand tracking ran at 6 to 7 frames a second, about 0.1 s from frame to cursor. Almost all of that is software-emulated graphics. Speed on a normal PC has not been measured.
 - Speech is recognised in about 0.1 s, after 0.5 s of silence that marks the end of a sentence.
-- **Light and camera position:** the hand photographs were darkened with noise, washed out, tinted by a warm lamp, and tilted and shrunk. Every tested pose was recognised in all four. Both hands together were seen much less often in the dim and tilted pictures (2 and 6 of about 175 looks, against about 50 in good light).
+- **Light and camera position:** the hand photographs were darkened with noise, washed out, tinted by a warm lamp, and tilted and shrunk. Every tested pose was recognised in all four. A dark picture is brightened and smoothed first. That raised how often both hands were seen together in the dim room from 0 to 5 of 150 looks to 30 to 39. In the tilted, distant picture it is still only 2 to 6.
 - **Voice:** commands were obeyed at an eighth of normal loudness and when loud enough to distort. A sentence that broke off did nothing. Its own voice did not trigger it, and speaking its name over it silenced it.
 - **One hour without a break:** camera, microphone and 784 commands. Memory went from 1372 to 1380 MB, answers took 0.09 s on average and 0.11 s at worst. Tracking ran at 6.5 frames a second on this machine without a graphics chip, and came back after each of the times JARVIS was hidden and reopened.
-- Wake word on 160 synthetic recordings: heard 30 of 32 times in each condition, no false alarm in 128 other sentences.
+- Wake word on 160 synthetic recordings: heard 31 of 32 times in each condition, no false alarm in 128 other sentences and 252 commands without the name. A badly distorted recording is heard 37 of 40 times (22 before the "Jervis" sound was added).
+- **Speech models**, 384 recordings of commands in 3 sets of synthetic voices, one of them with foreign accents. The number is how often the right action came out, before and after the step that recognises misheard harmless commands:
+
+| | Mixed voices | Foreign accents | British voices |
+|---|---|---|---|
+| Phone, old model | 154, then 171 of 192 | 44, then 61 of 96 | 64, then 74 of 96 |
+| Phone, new model | 171, then 182 of 192 | 64, then 78 of 96 | 84, then 89 of 96 |
+| Windows | 173, then 188 of 192 | 48, then 68 of 96 | 73, then 86 of 96 |
+
+  The first set was also used while tuning, so the other two are the fairer measure. None of 120 ordinary sentences set anything off. Word errors in ordinary sentences are about 8% for all three. The accents are the weak point: about one command in five still has to be repeated.
 
 **Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist; every refusal by GitHub was explained as too many requests; a new search while a delete, move or close was waiting for approval could change what it applied to (present in 0.2.1); the web page stayed blank when opened at the moment a new version was being put online.
 
@@ -141,17 +150,39 @@ The web page and the Android app share the Windows version's interface, gesture 
 | Suite | Where | What is real |
 |---|---|---|
 | 38 logic tests | Linux and Windows | Phone tools, commands and refusals |
-| 14 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
-| 13 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, wrong AI key, key encryption, spoken reply, microphone released |
+| 16 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
+| 16 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
+| Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then hundreds more without a break (837 in the longest run): memory did not grow |
+| Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button. On Android 10, an app opened in the very moment an update finishes can be closed by Android itself (4 of 30 tries, each time the first update after starting the phone). Opening it again works |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
 | Live page | The real internet address | Opens, answers a command, tracks frames |
 
 | Requirement on phones | Status | Note |
 |---|---|---|
 | Volume, mute, brightness, torch, opening apps | VERIFIED | Read back from Android |
-| Wake word and commands in the app | VERIFIED | Synthetic voice, not a person across a room |
-| Timer, alarm | PARTIAL | Handed to the Clock app, which does not confirm it |
-| Music keys | PARTIAL | Only whether sound is playing can be read back |
+| Wake word and commands in the app | VERIFIED | Synthetic voices, not a person across a room |
+| Timer, alarm | VERIFIED | The alarm appeared in Android's own list. The timer is handed to the Clock app, which does not confirm it |
+| Music keys | VERIFIED | Against a test player. Not tried with Spotify or YouTube |
 | Hand tracking on a phone | PARTIAL | Works on real photographs. Speed on a real phone has not been measured |
 | Speech on the web page | PARTIAL | Depends on the browser's service. Never tried with the real one |
 | A real Android phone | BLOCKED | None was connected to this session |
+
+### What it costs the phone
+
+Measured on the installed release build in an Android 15 emulator without a graphics chip, where drawing falls on the processor. A real phone should need less to draw, but this was not measured.
+
+| Check | Result |
+|---|---|
+| Download | 97 MB (0.3.0: 218 MB). 121 MB installed |
+| On screen, in use, camera and microphone off | About one processor core, all drawing in software |
+| On screen, unused for 15 seconds | 7% of one core. It was 96% before the picture and the microphone meter were made to stop |
+| After leaving the app | 0.1% of one core, no wake locks, jobs, alarms, camera or service of its own |
+| Memory | About 355 MB in front. The speech models are released 45 seconds after leaving, or sooner when Android asks; about 250 MB then remains until Android reclaims it |
+| Hot phone (simulated) | Tracking slows at Android's level 2. The camera stops at level 3, with the reason shown |
+| Battery saver, or 15% and not charging | Tracking and animation slow down. Tested as logic, not by draining a phone |
+| Unused for 5 minutes (adjustable) | Camera stops, screen may switch off |
+| 4,000 random touches, turns and keys | No crash, no freeze |
+| Accessibility, automatic WCAG A and AA rules | No problems on four screens. Not tried by a person with a screen reader |
+| Known vulnerabilities in shipped libraries | None reported by `npm audit --omit=dev` |
+
+Not measured: battery drain, warmth and smoothness on a real phone, and phones with very little memory. Drawing in the emulator is slow (most frames late), which says little about a phone with a graphics chip.

@@ -19,7 +19,7 @@ export function numberIn(s: string): number | null {
   return v;
 }
 
-export const WAKE = /^(?:(?:hey|hi|ok|okay|alright|all right|yo|hello)\s+)?(?:j[ae]r[vb][ieu]s+|jarvi[sz]|jervis|jardis|[dt][ae]r[vd][iu]s|javis|jarviss?|travis(?=\s|$))\b[\s,]*/i;
+export const WAKE = /^(?:(?:hey|hi|ok|okay|alright|all right|yo|hello)\s+)?(?:j[ae]r[vb][ieu]s+|jarvi[sz]|jervis|jardis|[dt][ae]r[vd][iu]s|javis|d[ae]rvish|jarviss?|travis(?=\s|$))\b[\s,]*/i;
 /** Removes a leading wake word. `addressed` is true when it was there. */
 export function stripWake(text: string): { addressed: boolean; rest: string } {
   const t = text.trim().replace(/^[^a-z0-9]+/i, "").replace(/j\.?\s?a\.?\s?r\.?\s?v\.?\s?i\.?\s?s\.?/i, "jarvis").replace(/^((?:hey|ok|okay|alright|all right|hi|hello)),/i, "$1");
@@ -35,7 +35,7 @@ export function clean(text: string): string {
     .replace(/\s+(?:please|for me|now|right now|sir|thanks|thank you|then|will you|would you)$/g, "").replace(/\s+(?:please|for me|then)$/g, "")
     // speech recogniser slips that were measured in testing
     .replace(/\bincreased?( of| my| the| a)?\b/g, "increase$1").replace(/\bdecreased?\b/g, "decrease").replace(/\btwitch to\b/g, "switch to").replace(/\b(post|pulse|clothes) the (active|current)\b/g, "close the $2")
-    .replace(/\bshu?i?t down\b/g, "shut down").replace(/\bshutdown\b/g, "shut down").replace(/\b(?:w?ho(?:l[oae]w?|le|ld|or)|hollow)(?: of)?(?:[- ]?(?:desk|deck|disc|disk|dash?|dass|days|dec|das|des))\b/g, "holo desk").trim();
+    .replace(/\bshu?i?t down\b/g, "shut down").replace(/\bshutdown\b/g, "shut down").replace(/\bto-day\b/g, "today").replace(/\b(?:wi-? ?fi|white? ?fi|wife,?(?: (?:my|by|thy|ice|i))?) (?=settings\b)/g, "wifi ").replace(/\b(?:w?ho(?:l[oae]w?|le|ld|or)|hollow)(?: of)?(?:[- ]?(?:desk|deck|disc|disk|dash?|dass|days|dec|das|des))\b/g, "holo desk").trim();
 }
 
 type Rule = [RegExp, (m: RegExpMatchArray, s: string) => Intent | Parsed | null];
@@ -122,7 +122,7 @@ const RULES: Rule[] = [
   [new RegExp(`^(?:show|open|bring up|display)(?: me)?(?: (?:the|my))? (${PANELS})(?: (?:panel|view|usage|monitor))?$`), (m) => UI({ type: "panel", name: m[1], open: true })],
   [new RegExp(`^(?:close|hide)(?: (?:the|my))? (${PANELS}) (?:panel|view|monitor)$`), (m) => UI({ type: "panel", name: m[1], open: false })],
   // apps, last because "open X" is the widest rule
-  [/^(?:close|quit|exit)(?: (?:the|this|that))?(?: (?:active|current|focused))?(?: (?:app|application|window|program|it))?$/, () => T("app.close", {})],
+  [/^(?:close|quit|exit)(?: (?:the|this|that))?(?: (?:active|current|focused))?(?: (?:app|applications?|window|program|it))?$/, () => T("app.close", {})],
   [/^(?:close|quit|exit|kill) (.+)$/, (m) => T("app.close", { name: app(m[1]) })],
   [/^(?:switch|change|go) to (.+)$/, (m) => T("window.focus", { name: app(m[1]) })],
   [/^(?:open|launch|start|run|bring up|fire up)(?: up)? (.+)$/, (m) => (/^(?:my |the |a )?(?:web )?browser$/.test(m[1]) ? T("web.open_browser") : T("app.launch", { name: app(m[1]) }))],
@@ -200,7 +200,7 @@ export function clockTime(s: string, now = new Date()): { hour: number; minute: 
 const PAGES = "wi-?fi|bluetooth|sound|display|battery|location|airplane mode|flight mode|aeroplane mode|mobile data|storage|security|apps?|date|language";
 const PHONE: Rule[] = [
   [/^search(?: for)? (?!.*\b(?:files?|documents?|folders?)\b)(?!(?:the web|online|google|the internet)\b)(.+)$/, (m) => T("web.search", { query: m[1] })],
-  [/\b(?:flash ?light|torch)\b/, (_m, s) => T("torch.set", { on: !/\b(?:off|stop|disable|kill)\b/.test(s) })],
+  [/\b(?:flash ?light|torch)\b/, (_m, s) => (/\b(?:off|stop|disable|kill|out)\b/.test(s) ? T("torch.set", { on: false }) : /\b(?:on|start|enable|activate|open|use|give|need|light)\b|^(?:the |my )?(?:flash ?light|torch)$/.test(s) ? T("torch.set", { on: true }) : null)],
   [/\b(?:timer|count ?down)\b/, (_m, s) => { const n = seconds(s); return n === null ? null : T("timer.set", { seconds: n }); }],
   [/^(?:remind|wake) me(?: up)? in (.+)$/, (m) => { const n = seconds(m[1]); return n === null ? null : T("timer.set", { seconds: n }); }],
   [/\balarm\b|^wake me(?: up)? at\b/, (_m, s) => { const n = / in \b/.test(s) ? seconds(s) : null; if (n !== null) return T("timer.set", { seconds: n }); const c = clockTime(s.replace(/^.*?\b(?:for|at)\b/, "")); return c && T("alarm.set", c); }],

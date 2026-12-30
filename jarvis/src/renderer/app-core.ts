@@ -5,6 +5,7 @@ import type { MicPort, Overlay, VoicePort } from "../core/ipc";
 import type { Settings } from "../core/settings";
 import { Interaction } from "./interact";
 import { Camera } from "./sensors/camera";
+import { plan, type Condition } from "../core/care";
 import { Presence } from "../core/presence";
 import { narrow, phone } from "./device";
 import { Mic } from "./sensors/mic";
@@ -27,10 +28,10 @@ live.micLevel = () => mic.level;
 // Development builds only: the desktop process never loads "#test" in a packaged app.
 if (location.hash === "#test" && !phone || import.meta.env.MODE === "e2e") (window as unknown as { __t: object }).__t = { ui, live, get };
 
-const sync = () => J.sensors({ camera: !!camera.stream, mic: mic.on });
+const sync = () => J.sensors({ camera: !!camera.stream, mic: mic.on, awake: rested.awake });
 const why = (e: unknown, dev: string) => { const n = (e as DOMException)?.name; return n === "NotAllowedError" ? (phone?.kind === "android" ? `Android is blocking the ${dev}. Allow it in Settings > Apps > Orion JARVIS > Permissions.` : phone ? `The ${dev} is blocked. Allow it for this site in your browser, then try again.` : `Windows is blocking the ${dev}. Allow it in Settings > Privacy & security.`) : n === "NotFoundError" ? `No ${dev} was found.` : n === "NotReadableError" ? `The ${dev} is in use by another ${phone ? "app" : "program"}.` : e instanceof Error ? e.message : String(e); };
 export async function startCamera(): Promise<string | null> {
-  if (camera.stream) return null; set((s) => ({ camera: "starting", sensorError: { ...s.sensorError, camera: "" } }));
+  if (camera.stream) return null; if (phone && (condition?.heat ?? 0) >= 3) return "The phone is too hot for the camera. Let it cool down first."; used(); set((s) => ({ camera: "starting", sensorError: { ...s.sensorError, camera: "" } }));
   who = new Presence(); try { await camera.start(get().settings!.camera); sync(); return null; } catch (e) { const m = why(e, "camera"); stopCamera(m); return m; }
 }
 export function stopCamera(error = "") { camera.stop(); ui.lostAll(); set((s) => ({ camera: error ? "error" : "off", vision: null, present: null, sensorError: { ...s.sensorError, camera: error } })); sync(); }
@@ -45,7 +46,17 @@ let who = new Presence(), inView = 0; const watching = (hands: number) => { inVi
 function presence(motion: number, hand: boolean) { const e = who.push(motion, hand, performance.now()); if (who.state !== get().present) set({ present: who.state }); if (e === "arrived" && get().settings!.camera.welcome) void J.arrived(); }
 /** With "greet me" on, the camera stays on while the assistant is hidden, at a walking pace. The camera mark stays on the screen the whole time. */
 const guards = () => { const c = get().settings?.camera; return !phone && !!c?.presence && c.welcome; };
-const pace = () => { if (camera.stream) camera.config({ ...get().settings!.camera, ...(get().hidden && !get().desktop ? { maxFps: 5 } : {}) }); };
+const pace = () => { if (camera.stream) camera.config({ ...get().settings!.camera, maxFps: get().hidden && !get().desktop ? 5 : Math.min(get().settings!.camera.maxFps, rested.maxFps) }); };
+
+// Phones only: less work when hot or low on battery, and rest when nobody is using it.
+let condition: Condition | null = null, lastUse = performance.now(), rested = plan(null, 0, 0); const used = () => { lastUse = performance.now(); live.unused = false; if (phone && !rested.awake) look(); };
+function look() {
+  const old = rested, s = get().settings; if (!s) return; if (get().hands.length || pending(get()) || get().speaking) lastUse = performance.now();
+  rested = plan(condition, performance.now() - lastUse, s.care.restMin); live.calm = rested.calm; live.unused = performance.now() - lastUse > 15000;
+  if (rested.cameraOff && camera.stream) { stopCamera(); caption(rested.cameraOff === "hot" ? "The phone is getting hot, so I switched the camera off." : "Nobody used the camera for a while, so I switched it off."); }
+  if (rested.maxFps !== old.maxFps) pace(); if (rested.awake !== old.awake) sync();
+}
+if (phone) { setInterval(look, 2000); for (const e of ["pointerdown", "keydown"]) addEventListener(e, used, true); }
 
 export async function save(p: Partial<Settings>) {
   const old = get().settings!, next = await J.saveSettings(p); set({ settings: next });
@@ -95,9 +106,9 @@ export async function boot() {
   J.on((p) => {
     switch (p.ch) {
       case "phase": set({ phase: p.v }); break;
-      case "turn": set((s) => ({ turns: [...s.turns, p.v].slice(-60) })); if (p.v.role === "assistant") caption(p.v.text); break;
+      case "turn": if (p.v.role === "user") used(); set((s) => ({ turns: [...s.turns, p.v].slice(-60) })); if (p.v.role === "assistant") caption(p.v.text); break;
       case "exec": { const isNew = p.v.status === "awaiting_approval" && pending(get())?.id !== p.v.id; if (isNew) ui.approvalAppeared(); if (!(p.v.readOnly && p.v.source === "ui")) putExec(p.v); if (p.v.status !== "awaiting_approval" && get().approveHold) set({ approveHold: 0 }); break; }
-      case "stats": set((s) => ({ stats: [...s.stats, p.v].slice(-60) })); break;
+      case "stats": if (p.v.care) condition = p.v.care; set((s) => ({ stats: [...s.stats, p.v].slice(-60) })); break;
       case "speech": set({ speech: p.v }); break;
       case "say": voice.say(p.v); break; case "hush": voice.hush(); break;
       case "ui": void command(p.v.command).catch((e) => String(e?.message ?? e)).then((r) => J.uiDone(p.v.id, r)); break;
@@ -106,7 +117,7 @@ export async function boot() {
       case "hidden": set({ hidden: true, desktop: p.v.desktop, menus: {}, drag: null }); if (!p.v.desktop && camera.stream && !guards()) { resume.camera = true; stopCamera(); } pace(); break;
       case "desktop": set({ desktop: p.v }); ui.engine.setEngaged(false); break;
       case "sensors_off": resume = p.v === "lock" ? { camera: !!camera.stream, mic: mic.on } : { camera: false, mic: false }; stopCamera(); stopMic(); voice.hush(); break;
-      case "sensors_on": if (resume.camera) void startCamera(); if (resume.mic) void startMic(); resume = { camera: false, mic: false }; break;
+      case "sensors_on": used(); if (resume.camera) void startCamera(); if (resume.mic) void startMic(); resume = { camera: false, mic: false }; break;
       case "settings": set({ settings: p.v }); break; case "update": set({ update: p.v }); break;
     }
   });

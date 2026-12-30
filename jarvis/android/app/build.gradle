@@ -17,7 +17,9 @@ android {
         ndk { abiFilters(*((findProperty("abi") ?: "arm64-v8a,armeabi-v7a").toString().split(","))) }
     }
     sourceSets { main { assets.srcDirs += ["../build/web", "../build/models"] } }
-    androidResources { noCompress += ["onnx", "task", "wasm"] }
+    androidResources { noCompress += [] }
+    // Packed in the download and unpacked by Android during installation. The C and C++ interfaces of sherpa-onnx are not used by the app.
+    packaging { jniLibs { useLegacyPackaging true; excludes += ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so"] } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig true }

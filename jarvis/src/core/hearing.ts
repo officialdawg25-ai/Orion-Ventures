@@ -1,0 +1,30 @@
+// "Neat the sound" was "mute the sound". A small speech model writes down what it heard as the nearest ordinary words.
+// When a sentence means nothing, its sound is compared with the sentences JARVIS knows. Only commands that are harmless and easily
+// undone are on the list, and one meaning has to be clearly closer than every other. Otherwise the sentence stays not understood.
+const SHARED = ["increase the volume", "turn up the volume", "decrease the volume", "turn down the volume", "mute the sound", "mute the volume", "unmute the sound", "next song", "previous song", "pause the music", "play some music", "play music", "what time is it", "what's the time", "what's the date today", "increase the brightness", "decrease the brightness", "activate holo desk", "open the holo desk", "close the holo desk", "open the camera", "turn on the camera", "turn off the camera", "show me my system performance", "open my browser", "open settings"];
+const ON_PHONE = ["turn on the flashlight", "turn off the flashlight", "turn on the torch", "turn off the torch", "how much battery is left", "open wifi settings", "open bluetooth settings", "open display settings", "open sound settings", "open battery settings", "open youtube", "open whatsapp"];
+const ON_COMPUTER = ["take a screenshot", "what is using the most memory", "what is consuming the most memory", "open wifi settings", "open bluetooth settings", "open display settings", "open sound settings", "next tab", "previous tab", "new tab", "scroll down", "scroll up"];
+
+// Letters to rough sounds, longest first. Capitals are single sounds: C ch, S sh, T th, N ng, A E I O U vowels, @ a weak vowel.
+const WORDS: Record<string, string> = { the: "D@", a: "@", i: "AI", my: "mAI", me: "mI", is: "Iz", it: "It", its: "Its", to: "tU", too: "tU", two: "tU", of: "@v", off: "Of", on: "On", some: "s@m", what: "w@t", whats: "w@ts", one: "w@n", you: "jU", your: "jOr", youd: "jUd", youve: "jUv", use: "jUz", used: "jUzd", new: "njU", knew: "njU", music: "mjUzIk", mute: "mjUt", unmute: "@nmjUt", neat: "nIt", knead: "nId", wife: "wAIf", wifi: "wAIfAI", white: "wAIt", eye: "AI", by: "bAI", thy: "DAI", tube: "tjUb", youtube: "jUtjUb", whatsapp: "w@ts@p", time: "tAIm", times: "tAImz", miss: "mIs", with: "wID", date: "dEIt", increase: "InkrIs", increased: "InkrIst", decrease: "dIkrIs", decreased: "dIkrIst", decreases: "dIkrIsIz", volume: "vOljUm", all: "Ol", was: "w@z", have: "hAv", has: "hAz", sound: "sAUnd", down: "dAUn", house: "hAUs", up: "@p", put: "pUt", bluetooth: "blUtUT", light: "lAIt", lights: "lAIts", flashlight: "flAslAIt", brightness: "brAItn@s", right: "rAIt", desk: "dEsk", holo: "hOlO", hollow: "hOlO", halo: "hElO", are: "Ar", do: "dU", does: "d@z", and: "And", next: "nEkst", place: "plEIs", play: "plEI", plays: "plEIz", change: "CEInj", take: "tEIk", page: "pEIj", low: "lO", show: "SO", close: "klOz", home: "hOm", phone: "fOn", open: "Op@n", opened: "Op@nd", screen: "skrIn", battery: "bAt@rI", batteries: "bAt@rIz", system: "sIst@m", most: "mOst", more: "mOr", using: "jUzIN", using_: "jUzIN", new_: "njU", display: "dIsplEI", torch: "tOrC", camera: "kAm@r@", browser: "brAUz@r", again: "@gEn", than: "DAn", then: "DEn", other: "@D@r", over: "Ov@r", or: "Or" };
+const RULES: [RegExp, string][] = [[/^tion|^sion/, "S@n"], [/^igh/, "AI"], [/^tch/, "C"], [/^ch/, "C"], [/^sh/, "S"], [/^ph/, "f"], [/^th/, "T"], [/^ng/, "N"], [/^ck/, "k"], [/^qu/, "kw"], [/^wh/, "w"], [/^kn/, "n"], [/^wr/, "r"], [/^x/, "ks"], [/^ee|^ea/, "I"], [/^oo|^ew|^ue/, "U"], [/^ou|^ow/, "AU"], [/^ai|^ay|^ei/, "EI"], [/^oa/, "O"], [/^au|^aw/, "O"], [/^oi|^oy/, "OI"], [/^c(?=[eiy])/, "s"], [/^c/, "k"], [/^g(?=e$)/, "j"], [/^e$/, ""], [/^es$/, "s"], [/^ed$/, "d"], [/^a(?=[^aeiou]e$)/, "EI"], [/^i(?=[^aeiou]e$)/, "AI"], [/^o(?=[^aeiou]e$)/, "O"], [/^u(?=[^aeiou]e$)/, "U"], [/^y$/, "I"], [/^y/, "j"], [/^a/, "A"], [/^e/, "E"], [/^i/, "I"], [/^o/, "O"], [/^u/, "@"]];
+export function sounds(text: string): string {
+  return text.toLowerCase().replace(/wi-?\s?fi\b/g, "wifi").replace(/['’]/g, "").replace(/[^a-z ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => {
+    if (Object.hasOwn(WORDS, w)) return WORDS[w]; let o = "", r = w;
+    while (r) { const m = RULES.find(([k]) => k.test(r)); if (m && !(m[1] === "" && !/[AEIOU@]/.test(o))) { o += m[1]; r = r.slice(r.match(m[0])![0].length); } else { o += r[0]; r = r.slice(1); } } return o;
+  }).join("").replace(/(.)\1+/g, "$1");
+}
+const VOWEL = /[AEIOU@]/, NEAR = ["mn", "nN", "td", "pb", "kg", "fv", "sz", "TD", "Tf", "Dv", "Td", "TD", "Dt", "Dd", "Cj", "CS", "Ss", "lr", "jI", "wU", "jU", "zD", "sT", "tC", "zj", "bv", "mb"].flatMap((p) => [p, p[1] + p[0]]);
+const swap = (a: string, b: string) => (a === b ? 0 : VOWEL.test(a) && VOWEL.test(b) ? (a === "@" || b === "@" ? 0.25 : 0.4) : NEAR.includes(a + b) ? 0.4 : 1);
+const drop = (a: string) => (VOWEL.test(a) || a === "j" ? 0.4 : a === "D" || a === "t" || a === "d" ? 0.6 : 0.8);
+/** 0 = the same sounds, 1 = nothing in common. */
+export function soundDistance(a: string, b: string): number {
+  let p = [0]; for (const c of b) p.push(p.at(-1)! + drop(c)); const all = Math.max(p.at(-1)!, [...a].reduce((s, c) => s + drop(c), 0));
+  for (const x of a) { const c = [p[0] + drop(x)]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + drop(x), c[j - 1] + drop(b[j - 1]), p[j - 1] + swap(x, b[j - 1])); p = c; } return all ? p[b.length] / all : 0;
+}
+const known = (l: string[]) => l.map((t) => [t, sounds(t)] as const), PHONE = known([...SHARED, ...ON_PHONE]), COMPUTER = known([...SHARED, ...ON_COMPUTER]);
+/** The known sentence this one sounds like, or null. `same` tells whether two sentences mean the same. */
+export function soundsLike(text: string, phone: boolean, same: (a: string, b: string) => boolean, max = 0.3, lead = 0.07): string | null {
+  const s = sounds(text); if (s.length < 5) return null; const l = (phone ? PHONE : COMPUTER).map(([t, k]) => ({ t, d: soundDistance(s, k) })).sort((a, b) => a.d - b.d), first = l[0]; if (first.d > max) return null;
+  const rival = l.find((x) => !same(x.t, first.t)); return rival && rival.d - first.d < lead ? null : first.t;
+}

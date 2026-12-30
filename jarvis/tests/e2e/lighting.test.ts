@@ -6,6 +6,6 @@ it.concurrent.each(CASES)("recognises hands: %s", async (name, filter, display) 
   const d = new Desk(display); try {
     await d.start({ settings: { camera: { allowed: true } }, args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${out}`] }); await d.page.locator("button.sensor", { hasText: "Camera" }).click(); await until(() => d.state((s) => s.camera === "on"), 30000, "the camera");
     const seen = new Map<string, number>(); let both = 0, n = 0; const end = Date.now() + 12000; while (Date.now() < end) { for (const p of (await d.page.evaluate(() => (window as any).__t.live.pointers.map((p: any) => p.pose))) as string[]) seen.set(p, (seen.get(p) ?? 0) + 1); both += Number((await d.page.evaluate(() => (window as any).__t.live.pointers.length)) === 2); n++; await sleep(60); }
-    process.stderr.write(`${name}: ${JSON.stringify([...seen])}, both hands ${both}/${n}\n`); for (const p of ["fist", "point", "two", "thumb_up"]) expect([...seen.keys()], name).toContain(p); expect(both).toBeGreaterThan(0);
+    process.stderr.write(`${name}: ${JSON.stringify([...seen])}, both hands ${both}/${n}\n`); for (const p of ["fist", "point", "two", "thumb_up"]) expect([...seen.keys()], name).toContain(p); expect(both).toBeGreaterThan(name.startsWith("tilted") ? 0 : 10);
   } finally { await d.stop(); }
 }, 100000);

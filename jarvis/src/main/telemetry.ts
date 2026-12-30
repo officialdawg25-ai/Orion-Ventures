@@ -7,6 +7,7 @@ export type Stats = {
   at: number; cpuPct: number | null; cores: number; memUsedGB: number; memTotalGB: number; memPct: number;
   disk: { path: string; freeGB: number; totalGB: number; usedPct: number } | null;
   network: { connected: boolean; interfaces: string[] }; uptimeH: number; power: PowerInfo | null; selfMemMB: number; selfCpuPct: number;
+  /** Phones only. */ care?: import("../core/care").Condition;
 };
 const GB = 1024 ** 3, r1 = (n: number) => Math.round(n * 10) / 10;
 

@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Orion JARVIS</string>
     <string name="old_webview">JARVIS needs a newer “Android System WebView”. Update it, and Chrome, in the Play Store, then open JARVIS again.</string>
+    <string name="update_webview">Open the Play Store</string>
 </resources>
