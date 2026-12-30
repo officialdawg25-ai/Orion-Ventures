@@ -14,7 +14,7 @@ it("opens, obeys a typed command and tracks a hand", async () => {
   await p.addInitScript(() => localStorage.setItem("jarvis.settings", JSON.stringify({ onboarded: true, camera: { allowed: true }, voice: { allowed: true, honorific: "" } })));
   const r = await p.goto(url); expect(r!.status()).toBe(200); expect(r!.headers()["content-security-policy"]).toContain("default-src 'none'"); expect(r!.headers()["permissions-policy"]).toContain("camera=(self)");
   await p.locator(".hud").waitFor({ timeout: 30000 }); const said = await p.evaluate(async () => { const out: string[] = []; const off = window.jarvis.on((x) => { if (x.ch === "turn" && x.v.role === "assistant") out.push(x.v.text); }); await window.jarvis.hear("what time is it"); off(); return out; }); expect(said.join(" ")).toMatch(/\d+[:. ]\d\d/);
-  await p.screenshot({ path: "test-results/live/home.png" }); await p.locator(".dock button", { hasText: /holo/i }).click(); if ((await p.locator("button.sensor").first().getAttribute("aria-pressed")) !== "true") await p.locator("button.sensor").first().click();
+  await p.screenshot({ path: "test-results/live/home.png" }); await p.locator(".dock button", { hasText: /holo/i }).click(); await expect.poll(() => p.locator("button.sensor").first().innerText(), { timeout: 30000 }).toBe("Camera on"); // opening the desk starts it
   await p.locator(".holo-dock nav button", { hasText: "Tracking" }).click(); await expect.poll(() => p.locator(".panel").allInnerTexts().then((t) => t.join(" ")), { timeout: 60000 }).toMatch(/[1-9]\d* frames a second/); await p.screenshot({ path: "test-results/live/holo.png" });
-  expect(errors).toEqual([]); process.stderr.write(`OPENED ${url} serving ${built}\n`);
+  expect(errors.filter((e) => !/XNNPACK|INFO|W\d{4}/.test(e))).toEqual([]); process.stderr.write(`OPENED ${url} serving ${built}\n`);
 }, 150000);

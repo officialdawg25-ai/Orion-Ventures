@@ -17,7 +17,10 @@ done; echo "Android is up."
 adb shell settings put global window_animation_scale 0; adb shell input keyevent 82; adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 apk=android/app/build/outputs/apk
 adb install -r -g "$apk/debug/app-debug.apk"; adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"; adb logcat -c
-timeout 1500 adb shell am instrument -w -r ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
+timeout 480 adb shell am instrument -w -r ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt" || {
+  echo "STUCK. What the app is doing:"; adb root > /dev/null; sleep 3; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; adb logcat -d | grep -E "ANR in|Input dispatching|am_anr|JarvisTest|Jarvis  :" | tail -20
+  adb shell 'debuggerd -j $(pidof ventures.orion.jarvis)' | grep -vE "^\s+(native|\|)" | awk '/^"(main|Instr|speech|pool|AndroidJUnit|Chrome_|CrRenderer|Camera)/{p=1} /^$/{p=0} p' | head -160
+}
 adb logcat -d -s JarvisTest Jarvis | sed 's/^/LOG /' | tee "$out/notes.txt"
 adb pull /sdcard/Android/data/ventures.orion.jarvis/files "$out/screens" || true
 grep -q "^OK (" "$out/tests.txt" || { adb logcat -d | grep -E "AndroidRuntime|chromium|DEBUG" | tail -60; exit 1; }
