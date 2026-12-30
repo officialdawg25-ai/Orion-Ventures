@@ -8,13 +8,16 @@ import type { Outcome, Tool } from "../core/engine";
 import { clockTool } from "../core/clock";
 import { best, norm, similarity } from "../core/match";
 import type { Settings } from "../core/settings";
-import { EXECUTABLE, findProjects, type FileHit, type Files, type Project } from "./files";
+import { WINDOWS_PAGES, type WindowsPage } from "../core/winsettings";
+import { HARMLESS, type Device, type Devices, type Kind } from "./devices";
+import type { GitHub, Repo } from "./github";
+import { EXECUTABLE, findProjects, plainName, type FileHit, type Files, type Project } from "./files";
 import type { Telemetry } from "./telemetry";
 
 export type Deps = {
   host: Host; files: Files; telemetry: Telemetry; settings: () => Settings;
   openPath: (p: string) => Promise<string>; openUrl: (u: string) => Promise<void>; trash: (p: string) => Promise<void>;
-  screenshotDir: string; projectRoots: () => string[]; ownPid: number;
+  screenshotDir: string; devices: Devices; github: GitHub; openSettings: (address: string) => Promise<void>; update: () => Promise<{ version: string; url: string; newer: boolean } | null>; projectRoots: () => string[]; ownPid: number;
 };
 const tool = <A,>(t: Tool<A>): Tool<A> => t;
 const none = z.object({});
@@ -80,10 +83,38 @@ export function buildTools(d: Deps): { tools: Tool[]; dispose: () => void; proje
     preview: async () => { const n = (await windows()).length; return n ? `${n} window${n === 1 ? " is" : "s are"} open. Unsaved work could be lost.` : "No windows are open."; },
     run: async () => { await h.powerAction(a); return ok(say, false); },
   });
+  const hit = (i: number) => { const f = results[i - 1]; if (!f) throw new Error("There's no search result at that position"); return f; };
   const openHit = async (f: { path: string; name: string; isDir?: boolean }) => {
     const p = await d.files.guard(f.path);
     if (!f.isDir && EXECUTABLE.test(p)) return fail("That file is a program, and I don't run programs found in a search.");
     const e = await d.openPath(p); return e ? fail(`${f.name} wouldn't open: ${e}`) : ok(`Opening ${f.name}.`, false, { path: p });
+  };
+  const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|m3u8?|pls|wpl|zpl)$/i;
+  const openMusic = async (m: string): Promise<Outcome> => {
+    if (/^https:\/\//i.test(m)) { await d.openUrl(new URL(m).href); return ok("", false, { url: m }); }
+    const p = path.isAbsolute(m) ? await d.files.guard(m) : (await d.files.search(m)).find((x) => AUDIO.test(x.name))?.path; if (!p) return fail(`I can't find ${m} in your folders.`); if (!AUDIO.test(p)) return fail("Your chosen music isn't a sound file or a playlist.");
+    const e = await d.openPath(p); return e ? fail(`Your music wouldn't open: ${e}`) : ok("", false, { path: p });
+  };
+  // ---- connected devices
+  const SWITCHED: Kind[] = ["light", "switch", "fan", "media_player", "cover"], STARTED: Kind[] = ["scene", "button", "script"], ALL: Kind[] = [...SWITCHED, ...STARTED, "climate", "sensor"];
+  const care = (n: string, k: Kind[]) => { const x = d.devices.peek(n, k); return x && HARMLESS.has(x.kind) ? 1 : 2; };
+  const isOn = (x: Device) => !["off", "closed", "closing", "unavailable", "unknown", "standby"].includes(x.state);
+  const setDevice = async (a: { name: string; on?: boolean; level?: number }): Promise<Outcome> => {
+    const x = await d.devices.find(a.name, SWITCHED), on = a.on ?? (a.level ?? 1) > 0; if (x.state === "unavailable") return fail(`${x.name} isn't answering.`);
+    if (a.level !== undefined && on && !["light", "fan", "media_player"].includes(x.kind)) return fail(`${x.name} can only be on or off.`);
+    if (x.kind === "cover") await d.devices.call("cover", on ? "open_cover" : "close_cover", x.id);
+    else if (a.level !== undefined && on) await (x.kind === "light" ? d.devices.call("light", "turn_on", x.id, { brightness_pct: a.level }) : x.kind === "fan" ? d.devices.call("fan", "set_percentage", x.id, { percentage: a.level }) : d.devices.call("media_player", "volume_set", x.id, { volume_level: a.level / 100 }));
+    else await d.devices.call(x.kind, on ? "turn_on" : "turn_off", x.id);
+    const now = await until(async () => { const y = await d.devices.state(x.id); return y && isOn(y) === on && (a.level === undefined || !on || (y.level !== null && Math.abs(y.level - a.level) <= 4)) ? y : null; }, 5000, 400);
+    return now ? ok(x.kind === "cover" ? `${x.name}: ${now.state}.` : a.level !== undefined && on ? `${x.name} is at ${now.level} percent.` : `${x.name} is ${on ? "on" : "off"}.`, true, now) : fail(`I asked, but ${x.name} didn't change.`);
+  };
+  // ---- GitHub
+  let ghRepos: { at: number; list: Repo[] } = { at: 0, list: [] };
+  const repo = async (n?: string): Promise<Repo> => {
+    const own = (await projects()).filter((p) => p.remote).map((p) => ({ name: p.remote!.split("/")[1], full: p.remote! })), spoken = (r: Repo) => r.name.replace(/[-_]/g, " ").trim(), owner = d.settings().githubOwner;
+    if (!n) { if (own.length === 1) return own[0]; throw new Error("Which repository"); }
+    let m = best(n, own, spoken); if (!m && (owner || d.github.signedIn)) { if (Date.now() - ghRepos.at > 60000) ghRepos = { at: Date.now(), list: await d.github.repos(owner) }; m = best(n, ghRepos.list, spoken); }
+    if (!m) throw new Error(`I can't find a repository called ${n}.${owner || own.length || d.github.signedIn ? "" : " Add your GitHub account name in settings"}`); return m.item;
   };
   const known = ["downloads", "documents", "desktop", "pictures", "music", "videos", "home"] as const;
 
@@ -106,12 +137,24 @@ export function buildTools(d: Deps): { tools: Tool[]; dispose: () => void; proje
     tool({ name: "window.focus", description: "Switch to an open window by application name or title. Opens the application when it is not running.", schema: z.object({ name: nm }), risk: 1, title: (a) => `Switch to ${a.name}`,
       run: async (a) => { let w: WindowInfo; try { w = await win(a.name); } catch { return launch(a.name); } await h.focusWindow(w.id); const now = await until(async () => (await h.windows()).find((x) => x.id === w.id && x.active), 2000); return now ? ok(`${w.app} is in front.`, true, now) : fail(`I couldn't bring ${w.app} to the front.`); } }),
     tool({ name: "window.state", description: "Minimize, maximize or restore a window. Without a name, the active window.", schema: z.object({ state: z.enum(["minimize", "maximize", "restore"]), name: nm.optional() }), risk: 1, title: (a) => `${a.state[0].toUpperCase()}${a.state.slice(1)} ${a.name ?? "the active window"}`,
-      run: async (a) => { const w = await win(a.name); await h.setWindowState(w.id, a.state); if (a.state !== "minimize") return ok("Done.", false); const m = await until(async () => (await h.windows()).find((x) => x.id === w.id && x.minimized), 1500); return m ? ok(`${w.app} is minimised.`, true) : fail(`${w.app} didn't minimise.`); } }),
+      run: async (a) => { const w = await win(a.name); await h.setWindowState(w.id, a.state); const m = await until(async () => (await h.windows()).find((x) => x.id === w.id && (a.state === "minimize" ? x.minimized : a.state === "maximize" ? x.maximized : !x.minimized && !x.maximized)), 1500), word = { minimize: "minimised", maximize: "maximised", restore: "back to its normal size" }[a.state]; return m ? ok(`${w.app} is ${word}.`, true) : fail(`${w.app} didn't change size.`); } }),
 
     tool({ name: "screen.screenshot", description: "Save a screenshot of the main display to the Pictures folder.", schema: none, risk: 1, title: () => "Take a screenshot",
       run: async () => { await mkdir(d.screenshotDir, { recursive: true }); const p = path.join(d.screenshotDir, `Screenshot ${new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19)}.png`); await h.screenshot(p); const s = await stat(p).catch(() => null); return s && s.size > 500 ? ok("Screenshot saved to your Pictures folder.", true, { path: p, sizeKB: Math.round(s.size / 1024) }) : fail("The screenshot file wasn't created."); } }),
-    tool({ name: "media.control", description: "Send a media key: play_pause, next, previous or stop.", schema: z.object({ action: z.enum(["play_pause", "next", "previous", "stop"]) }), risk: 1, title: (a) => `Media: ${a.action.replace("_", "/")}`, run: async (a) => { await h.media(a.action); return ok("Sent to your media player.", false); } }),
-    tool({ name: "keys.press", description: "Press one approved shortcut in the active window (tabs, navigation, editing).", schema: z.object({ key: z.enum(KEYS) }), risk: 1, title: (a) => `Press ${a.key.replace(/_/g, " ")}`, run: async (a) => { await h.key(a.key as KeyName); return ok("Done.", false); } }),
+    tool({ name: "media.control", description: "Pause, or send a media key: play_pause, next, previous or stop. To start music, use media.play.", schema: z.object({ action: z.enum(["play_pause", "pause", "next", "previous", "stop"]) }), risk: 1, title: (a) => `Media: ${a.action.replace("_", "/")}`, run: async (a) => {
+      const was = await h.playing(); if ((a.action === "pause" || a.action === "stop") && was === false) return ok("Nothing is playing.", true); await h.media(a.action === "pause" ? "play_pause" : a.action);
+      if (was === null || a.action === "next" || a.action === "previous") return ok("Sent to your media player.", false);
+      const want = a.action === "play_pause" && !was; return (await until(async () => (await h.playing()) === want, 3000)) ? ok(want ? "Playing." : "Paused.", true) : ok(want ? "Sent, but nothing started. Open your music player first." : "Sent, but I can still hear sound.", false); } }),
+    tool({ name: "media.play", description: "Start music. chosen = the music the user selected in settings; otherwise continue whatever was playing.", schema: z.object({ chosen: z.boolean().default(false) }), risk: 1, title: (a) => (a.chosen ? "Play your music" : "Play"), run: async (a) => {
+      const was = await h.playing(), m = d.settings().music, heard = (ms: number) => until(async () => (await h.playing()) === true, ms); if (was && !a.chosen) return ok("It's already playing.", true);
+      if (!a.chosen) { await h.media("play_pause"); if (was === null) return ok("Sent to your media player.", false); if (await heard(3000)) return ok("Playing.", true); if (!m) return ok("Sent, but nothing started. Open your music player, or choose your music in settings.", false); }
+      if (!m) return fail("You haven't chosen your music yet. Add a song, a playlist file or a link in settings.");
+      const o = await openMusic(m); if (!o.ok) return o; if (was) return ok("I've opened your music.", false);
+      return (await heard(12000)) ? ok("Your music is playing.", true, o.data) : ok("I've opened your music, but I don't hear it yet. You may need to press play.", false, o.data); } }),
+    tool({ name: "keys.press", description: "Press one approved shortcut in the active window (tabs, navigation, editing).", schema: z.object({ key: z.enum(KEYS) }), risk: 1, title: (a) => `Press ${a.key.replace(/_/g, " ")}`, run: async (a) => {
+      // A browser's window carries the name of the tab in front, so a change of tab can be seen.
+      const tab = /_tab$/.test(a.key), was = tab ? await win().catch(() => null) : null; await h.key(a.key as KeyName); if (!was) return ok("Done.", false);
+      const now = await until(async () => { const w = (await windows()).find((x) => x.id === was.id); return (!w || w.title !== was.title) && { title: w?.title ?? null }; }, 1500, 150); return now ? ok("Done.", true, now) : ok("Sent, but I can't see a different tab.", false); } }),
     tool({ name: "text.type", description: "Type text into the active window. Never presses Enter.", schema: z.object({ text: z.string().min(1).max(2000).transform((t) => t.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ")) }), risk: 2, title: () => "Type text", preview: async (a) => `“${a.text.slice(0, 160)}” into ${label(await win())}`, run: async (a) => { await h.typeText(a.text); return ok("Typed.", false); } }),
 
     tool({ name: "power.lock", description: "Lock the workstation.", schema: none, risk: 1, title: () => "Lock the computer", run: async () => { await h.powerAction("lock"); return ok("Locking.", false); } }),
@@ -145,6 +188,9 @@ export function buildTools(d: Deps): { tools: Tool[]; dispose: () => void; proje
     tool({ name: "files.open_result", description: "Open a file from the last search by position (1 = first, -1 = last).", schema: z.object({ index: z.number().int().min(-1).max(50).default(1) }), risk: 1, title: (a) => `Open result ${a.index}`, run: async (a) => { const f = a.index === -1 ? results.at(-1) : results[a.index - 1]; return f ? openHit(f) : fail("There's no result at that position. Search first."); } }),
     tool({ name: "files.open_folder", description: "Open a standard folder.", schema: z.object({ folder: z.enum(known) }), risk: 1, title: (a) => `Open ${a.folder}`, run: async (a) => { const p = d.files.folder(a.folder); if (!p) return fail("I don't know where that folder is."); const e = await d.openPath(p); return e ? fail(e) : ok(`Opening ${a.folder}.`, false); } }),
     tool({ name: "files.move", description: "Move a file from the last search to a standard folder. Never overwrites.", schema: z.object({ index: z.number().int().min(1).max(50), folder: z.enum(known) }), risk: 2, title: (a) => `Move a file to ${a.folder}`, preview: async (a) => { const f = results[a.index - 1]; if (!f) throw new Error("There's no search result at that position"); return `${f.name} → ${a.folder}`; }, run: async (a) => { const f = results[a.index - 1]; const to = await d.files.move(f.path, a.folder); f.path = to; return (await stat(to).catch(() => null)) ? ok(`Moved ${f.name} to ${a.folder}.`, true, { to }) : fail("The file isn't where it should be."); } }),
+    tool({ name: "files.copy", description: "Copy a file from the last search to a standard folder. Never overwrites.", schema: z.object({ index: z.number().int().min(1).max(50), folder: z.enum(known) }), risk: 2, title: (a) => `Copy a file to ${a.folder}`, preview: async (a) => { const f = hit(a.index); return `${f.name} → ${a.folder}`; }, run: async (a) => { const f = hit(a.index), to = await d.files.copy(f.path, a.folder), [x, y] = await Promise.all([stat(f.path), stat(to)]); return x.size === y.size ? ok(`Copied ${f.name} to ${a.folder}.`, true, { to }) : fail("The copy isn't complete."); } }),
+    tool({ name: "files.rename", description: "Rename a file from the last search. Its type stays the same.", schema: z.object({ index: z.number().int().min(1).max(50), name: nm }), risk: 2, title: () => "Rename a file", preview: async (a) => `${hit(a.index).name} → ${plainName(a.name)}`, run: async (a) => { const f = hit(a.index), old = f.path, to = await d.files.renameTo(old, a.name); f.path = to; f.name = path.basename(to); return (await stat(to).catch(() => null)) && !(await stat(old).catch(() => null)) ? ok(`It's now called ${f.name}.`, true, { to }) : fail("The name didn't change."); } }),
+    tool({ name: "files.create_folder", description: "Create a new folder inside a standard folder.", schema: z.object({ name: nm, in: z.enum(["downloads", "documents", "desktop", "pictures", "music", "videos"]).default("documents") }), risk: 1, title: (a) => `Create the folder ${a.name}`, run: async (a) => { const p = await d.files.makeFolder(a.name, a.in); return (await stat(p).catch(() => null))?.isDirectory() ? ok(`The folder ${path.basename(p)} is in ${a.in}.`, true, { path: p }) : fail("The folder wasn't created."); } }),
     tool({ name: "files.delete", description: "Move a file from the last search to the Recycle Bin. High risk.", schema: z.object({ index: z.number().int().min(1).max(50) }), risk: 3, confirmWord: "delete", title: () => "Delete a file", preview: async (a) => { const f = results[a.index - 1]; if (!f) throw new Error("There's no search result at that position"); await d.files.guard(f.path); return `${f.name} (to the Recycle Bin)`; }, run: async (a) => { const f = results[a.index - 1]; const p = await d.files.guard(f.path); await d.trash(p); return (await stat(p).catch(() => null)) ? fail(`${f.name} is still there.`) : ok(`${f.name} is in the Recycle Bin.`, true); } }),
 
     tool({ name: "web.open_browser", description: "Open the default web browser.", schema: none, risk: 1, title: () => "Open the browser", run: async () => { const b = new Set((await windows()).map((w) => w.id)); await d.openUrl("https://www.google.com/"); const w = await until(async () => (await windows()).find((x) => !b.has(x.id) || (x.active && /chrome|edge|firefox|brave|opera|browser/i.test(x.app))), 8000); return w ? ok("Your browser is open.", true, w) : ok("I asked the system to open your browser, but I can't see it yet.", false); } }),
@@ -167,14 +213,32 @@ export function buildTools(d: Deps): { tools: Tool[]; dispose: () => void; proje
         if (code === null) { running.set(`${p.name}:${s}`, c); return ok(`${s} is still running in ${p.name}. I'll leave it going.`, true, { pid: c.pid, output: out.slice(-1500) }); }
         return code === 0 ? ok(`${s} finished without errors in ${p.name}.`, true, { output: out.slice(-1500) }) : fail(`${s} failed in ${p.name}, ${typeof code === "number" ? `with exit code ${code}` : code}.`, { output: out.slice(-1500) });
       } }),
-    tool({ name: "github.open", description: "Open a GitHub repository the user has as a project, or under their configured GitHub account.", schema: z.object({ repo: nm }), risk: 1, title: (a) => `Open the ${a.repo} repository`,
+    tool({ name: "github.open", description: "Open a GitHub repository in the browser: one the user has as a project, or under their GitHub account.", schema: z.object({ repo: nm }), risk: 1, title: (a) => `Open the ${a.repo} repository`,
+      run: async (a) => { const r = await repo(a.repo), url = `https://github.com/${r.full}`; await d.openUrl(url); return ok(`Opening ${r.name} on GitHub.`, false, { url }); } }),
+    tool({ name: "github.read", description: "Read a repository on GitHub: open issues, open pull requests, latest builds (Actions runs) or latest commits.", schema: z.object({ repo: nm.optional(), what: z.enum(["issues", "pulls", "builds", "commits"]) }), readOnly: true, untrusted: true, risk: 1, title: (a) => `Read ${a.what === "pulls" ? "pull requests" : a.what}${a.repo ? ` of ${a.repo}` : ""}`,
       run: async (a) => {
-        const known = (await projects()).filter((p) => p.remote).map((p) => ({ name: p.remote!.split("/")[1], full: p.remote! })); const owner = d.settings().githubOwner;
-        let m = best(a.repo, known, (r) => r.name.replace(/[-_]/g, " "));
-        if (!m && owner) { const r = await fetch(`https://api.github.com/users/${owner}/repos?per_page=100`, { signal: AbortSignal.timeout(6000) }).then((x) => (x.ok ? (x.json() as Promise<{ name: string; full_name: string }[]>) : []), () => []); m = best(a.repo, r.map((x) => ({ name: x.name, full: x.full_name })), (x) => x.name.replace(/[-_]/g, " ")); }
-        if (!m) return fail(`I can't find a repository called ${a.repo}.${owner || known.length ? "" : " Add your GitHub account name in settings."}`);
-        await d.openUrl(`https://github.com/${m.item.full}`); return ok(`Opening ${m.item.name} on GitHub.`, false, { url: `https://github.com/${m.item.full}` });
+        const r = await repo(a.repo), few = (n: number, w: string) => (n >= 50 ? `at least 50 ${w}s` : `${n || "no"} ${w}${n === 1 ? "" : "s"}`);
+        if (a.what === "issues") { const l = await d.github.issues(r.full); return ok(`${r.name} has ${few(l.length, "open issue")}${l[0] ? `. The newest is ${l[0].title}` : ""}.`, true, l); }
+        if (a.what === "pulls") { const l = await d.github.pulls(r.full); return ok(`${r.name} has ${few(l.length, "open pull request")}${l[0] ? `. The newest is ${l[0].title}` : ""}.`, true, l); }
+        if (a.what === "commits") { const l = await d.github.commits(r.full); return ok(l[0] ? `The latest change to ${r.name} is: ${l[0].title}.` : `${r.name} has no commits.`, true, l); }
+        const l = await d.github.builds(r.full), x = l[0]; return ok(!x ? `${r.name} has no builds.` : `The latest build of ${r.name}, ${x.name}, ${x.status === "success" ? "passed" : x.status === "failure" ? "failed" : x.status === "running" ? "is still running" : `ended as ${x.status.replace(/_/g, " ")}`}.`, true, l);
       } }),
+    tool({ name: "github.create_issue", description: "Create an issue in a GitHub repository. Needs the user's GitHub key.", schema: z.object({ repo: nm, title: z.string().trim().min(3).max(200) }), risk: 2, title: (a) => `Create an issue in ${a.repo}`,
+      preview: async (a) => { if (!d.github.signedIn) throw new Error("I need your GitHub access key for that. Add it in settings"); return `“${a.title}” in ${(await repo(a.repo)).full}, where others may see it`; },
+      run: async (a) => { const r = await repo(a.repo), i = await d.github.createIssue(r.full, a.title); return i ? ok(`Issue ${i.number} is created in ${r.name}.`, true, i) : fail("GitHub took the request, but the issue doesn't read back as I wrote it."); } }),
+
+    tool({ name: "device.list", description: "List connected home devices and their state, from the user's Home Assistant.", schema: none, readOnly: true, untrusted: true, risk: 1, title: () => "List connected devices", run: async () => { const l = await d.devices.list(), on = l.filter((x) => SWITCHED.includes(x.kind) && isOn(x)); return ok(l.length ? `I can reach ${l.length} device${l.length === 1 ? "" : "s"}. ${on.length ? `On now: ${on.slice(0, 5).map((x) => x.name).join(", ")}${on.length > 5 ? " and others" : ""}.` : "None is on."}` : "Home Assistant has no devices I can use.", true, l); } }),
+    tool({ name: "device.read", description: "Read one connected device or sensor.", schema: z.object({ name: nm }), readOnly: true, untrusted: true, risk: 1, title: (a) => `Read ${a.name}`, run: async (a) => { const x = await d.devices.find(a.name, ALL); return ok(x.state === "unavailable" ? `${x.name} isn't answering.` : `${x.name}: ${x.state}${x.level !== null && isOn(x) ? `, ${x.level} percent` : ""}.`, true, x); } }),
+    tool({ name: "device.set", description: "Turn a connected light, plug, fan, media player or blind on or off (open or closed), or set its level in percent.", schema: z.object({ name: nm, on: z.boolean().optional(), level: pct.optional() }).refine((a) => a.on !== undefined || a.level !== undefined), risk: (a) => care(a.name, SWITCHED), title: (a) => (a.level !== undefined ? `Set ${a.name} to ${a.level}%` : `Turn ${a.name} ${a.on ? "on" : "off"}`), preview: async (a) => { const x = await d.devices.find(a.name, SWITCHED); return `${x.name}, now ${x.state}`; }, run: setDevice }),
+    tool({ name: "device.start", description: "Activate a scene, press a device's button (such as a 3D printer's) or start a script in Home Assistant.", schema: z.object({ name: nm }), risk: (a) => care(a.name, STARTED), title: (a) => `Start ${a.name}`, preview: async (a) => { const x = await d.devices.find(a.name, STARTED); return `${x.name} (${x.kind})`; },
+      run: async (a) => { const x = await d.devices.find(a.name, STARTED); if (x.state === "unavailable") return fail(`${x.name} isn't answering.`); await d.devices.call(x.kind, x.kind === "button" ? "press" : "turn_on", x.id); if (x.kind === "script") return ok(`${x.name} is started.`, false);
+        // Home Assistant notes the time a scene or button was last used.
+        return (await until(async () => { const y = await d.devices.state(x.id); return y && y.state !== x.state; }, 4000, 400)) ? ok(`${x.name} is done.`, true) : fail(`I asked, but Home Assistant didn't register ${x.name}.`); } }),
+    tool({ name: "device.temperature", description: "Set a thermostat's target temperature, in the unit Home Assistant uses.", schema: z.object({ name: nm, degrees: z.number().min(5).max(90) }), risk: 2, title: (a) => `Set ${a.name} to ${a.degrees} degrees`, preview: async (a) => (await d.devices.find(a.name, ["climate"])).name, run: async (a) => { const x = await d.devices.find(a.name, ["climate"]); await d.devices.call("climate", "set_temperature", x.id, { temperature: a.degrees }); return ok(`I've asked ${x.name} for ${a.degrees} degrees.`, false); } }),
+
+    tool({ name: "settings.open", description: "Open a page of Windows settings. The user makes the change there.", schema: z.object({ page: z.enum(Object.keys(WINDOWS_PAGES) as [WindowsPage, ...WindowsPage[]]) }), risk: 1, title: (a) => `Open ${WINDOWS_PAGES[a.page][1]}`,
+      run: async (a) => { const [u, n] = WINDOWS_PAGES[a.page]; await d.openSettings(u); const w = await until(async () => (await windows()).find((x) => x.active && /settings/i.test(`${x.app} ${x.title}`)), 8000); return w ? ok(`Here ${/s$/.test(n) ? "are" : "is"} the ${n}.`.replace("the Windows", "Windows"), true) : ok(`I asked Windows for the ${n}, but I can't see the page yet.`, false); } }),
+    tool({ name: "app.update", description: "Check whether a newer version of this assistant has been published, and open its download page if so.", schema: none, risk: 1, title: () => "Check for a new version of JARVIS", run: async () => { const u = await d.update(); if (!u) return fail("I couldn't find any published version."); if (!u.newer) return ok("You have the newest version.", true, u); await d.openUrl(u.url); return ok(`Version ${u.version} is out. I've opened its download page.`, false, u); } }),
     tool({ name: "workspace.open", description: "Open a named workspace: a saved set of applications and projects.", schema: z.object({ name: nm }), risk: 1, title: (a) => `Open the ${a.name} workspace`,
       run: async (a) => { const w = best(a.name, d.settings().workspaces, (x) => x.name); if (!w) return fail(d.settings().workspaces.length ? `I don't have a workspace called ${a.name}.` : "You haven't set up any workspaces yet. Add one in settings."); const r: { name: string; ok: boolean; verified: boolean }[] = []; for (const n of w.item.apps) { const o = await launch(n).catch(() => fail("")); r.push({ name: n, ok: o.ok, verified: o.verified }); }
         for (const n of w.item.projects) { const p = await project(n).catch(() => null); const o = p ? await launch("visual studio code", [p.path]) : fail(""); r.push({ name: n, ok: o.ok, verified: o.verified }); }

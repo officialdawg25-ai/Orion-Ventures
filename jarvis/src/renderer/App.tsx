@@ -58,9 +58,9 @@ function status(s: ReturnType<typeof get>) {
   if (s.speech.error) return s.speech.error; if (s.mic === "error") return s.sensorError.mic; if (s.mic !== "on") return phone?.kind === "web" ? "Tap Talk, then speak" : "Microphone is off"; if (!s.speech.ready) return "Loading speech recognition"; if (s.speech.listening || s.phase === "listening") return s.speech.vad ? "Hearing you" : "Listening"; return phone?.kind === "web" ? "Microphone is on" : "Say “Jarvis”";
 }
 function Hud() {
-  const st = useStore(status), heard = useStore((s) => s.turns.findLast((t) => t.role === "user")?.text), said = useStore((s) => s.turns.findLast((t) => t.role === "assistant")?.text), camErr = useStore((s) => s.sensorError.camera), present = useStore((s) => s.present), cam = useStore((s) => s.camera);
+  const st = useStore(status), heard = useStore((s) => s.turns.findLast((t) => t.role === "user")?.text), said = useStore((s) => s.turns.findLast((t) => t.role === "assistant")?.text), camErr = useStore((s) => s.sensorError.camera), present = useStore((s) => s.present), update = useStore((s) => s.update), cam = useStore((s) => s.camera);
   return <main className="hud">
-    <header className="bar"><strong>J.A.R.V.I.S.</strong><Sensors />{present === false && <span className="note">Nobody {phone ? "in view" : "at the desk"}</span>}<Clock /></header>
+    <header className="bar"><strong>J.A.R.V.I.S.</strong><Sensors />{present === false && <span className="note">Nobody {phone ? "in view" : "at the desk"}</span>}{update && <button className="quiet" onClick={() => { set({ update: null }); void J.run("app.update", {}, "ui"); }}>Version {update.version} is out</button>}<Clock /></header>
     <section className="left" aria-label="System"><h2>System</h2><PanelBody name="system" /></section>
     <section className="centre">
       <Core /><p className="state" role="status">{st}</p>

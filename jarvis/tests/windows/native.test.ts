@@ -1,7 +1,7 @@
 // Runs on real Windows. Every check reads the result back from Windows, not from the assistant.
 import { execFileSync } from "node:child_process"; import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os"; import path from "node:path"; import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ActionEngine } from "../../src/core/engine"; import { defaultSettings } from "../../src/core/settings"; import { Files } from "../../src/main/files"; import { Telemetry } from "../../src/main/telemetry"; import { buildTools } from "../../src/main/tools"; import { WindowsHost } from "../../src/main/platform/windows";
+import { ActionEngine } from "../../src/core/engine"; import { defaultSettings } from "../../src/core/settings"; import { Files } from "../../src/main/files"; import { Telemetry } from "../../src/main/telemetry"; import { buildTools } from "../../src/main/tools"; import { Devices } from "../../src/main/devices"; import { GitHub } from "../../src/main/github"; import { WindowsHost } from "../../src/main/platform/windows";
 const ps = (c: string) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", c], { encoding: "utf8" }).trim(), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const tmp = mkdtempSync(path.join(os.tmpdir(), "jv-")), docs = path.join(tmp, "Documents"), pics = path.join(tmp, "Pictures"), proj = path.join(tmp, "projects"), out = path.resolve("test-results");
 let h: WindowsHost, e: ActionEngine, done: () => void;
@@ -9,7 +9,7 @@ const run = async (t: string, a: object = {}) => { const p = e.request(t, a, "vo
 beforeAll(async () => {
   for (const d of [docs, pics, proj, out]) mkdirSync(d, { recursive: true }); const v = path.join(proj, "vybe"); mkdirSync(path.join(v, ".git"), { recursive: true }); writeFileSync(path.join(v, "package.json"), JSON.stringify({ scripts: { test: "echo yes > ran.txt" } })); writeFileSync(path.join(docs, "Budget draft.txt"), "x");
   h = new WindowsHost(path.resolve("dist/native/JarvisHost.exe")); const s = defaultSettings();
-  const b = buildTools({ host: h, files: new Files({ documents: docs, pictures: pics }, () => [proj]), telemetry: new Telemetry(h), settings: () => s, openPath: async () => "", openUrl: async () => {}, trash: async () => {}, screenshotDir: path.join(pics, "shots"), projectRoots: () => [proj], ownPid: process.pid });
+  const b = buildTools({ host: h, files: new Files({ documents: docs, pictures: pics }, () => [proj]), telemetry: new Telemetry(h), settings: () => s, openPath: async () => "", openUrl: async () => {}, trash: async () => {}, screenshotDir: path.join(pics, "shots"), devices: new Devices(() => ({ url: "", token: null })), github: new GitHub(() => null), update: async () => null, openSettings: async (u) => { ps(`Start-Process '${u}'`); }, projectRoots: () => [proj], ownPid: process.pid });
   e = new ActionEngine(b.tools, { minExposureMs: 0 }); done = b.dispose; await h.windows();
 });
 afterAll(() => { done?.(); h?.dispose(); });

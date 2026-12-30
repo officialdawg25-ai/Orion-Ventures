@@ -7,19 +7,25 @@ import type { Stats } from "../main/telemetry";
 import type { Phase, Turn } from "../main/assistant";
 
 export type SelfTest = { name: string; ok: boolean; detail: string };
-export type Boot = { platform: string; version: string; settings: Settings; checks: SelfTest[]; aiReady: boolean; canStoreKey: boolean; firstRun: boolean };
+export type Boot = { platform: string; version: string; settings: Settings; checks: SelfTest[]; aiReady: boolean; canStoreKey: boolean; firstRun: boolean; keys?: Record<KeyName, boolean> };
+/** Access keys other than the AI's. The interface can set or remove them, never read them. */
+export type KeyName = "github" | "home";
+export type Update = { version: string; url: string };
 export type SpeechState = { ready: boolean; error: string | null; listening: boolean; vad: boolean; loadMs: number | null };
 export type Overlay = { cursor: PointerState | null; approval: Execution | null; hold: number; cam: boolean; mic: boolean; desktop: boolean; engaged: boolean; caption: string; phase: Phase };
 export type SensorState = { camera: boolean; mic: boolean };
 /** Main -> interface */
 export type Push =
   | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
-  | { ch: "say"; v: string } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "overlay"; v: Overlay };
+  | { ch: "say"; v: string } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "update"; v: Update } | { ch: "overlay"; v: Overlay };
 /** Interface -> main, with an answer */
 export interface Calls {
   boot(): Promise<Boot>;
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   setAiKey(key: string | null): Promise<{ ok: boolean; message: string }>;
+  setKey(which: KeyName, key: string | null): Promise<{ ok: boolean; message: string }>;
+  /** Somebody walked into view. */
+  arrived(): Promise<void>;
   run(tool: string, args: unknown, source: "gesture" | "ui"): Promise<Execution>;
   hear(text: string): Promise<void>;
   approve(via: Approver): Promise<void>;

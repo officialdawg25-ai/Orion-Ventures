@@ -34,6 +34,10 @@ export class Assistant {
   /** The wake word was heard. The command may still be on its way in the same breath. */
   wake() { this.d.hush(); this.d.activate("voice"); if (!this.busy && !this.d.engine.pending()) this.d.onPhase("listening"); }
 
+  /** Somebody came into view. Nothing is known about who, so nothing is said that assumes it. */
+  arrived() { if (this.busy || this.d.engine.pending() || Date.now() - this.met < 60000) return; this.met = Date.now(); this.d.activate("presence"); this.say(`Welcome back${this.sir()}.`); this.d.listenFor(12000); }
+  private met = -1e9;
+
   approve(via: Approver, spoken = ""): void {
     const p = this.d.engine.pending(); if (!p) return;
     const no = this.d.engine.approve(p.id, via, spoken);

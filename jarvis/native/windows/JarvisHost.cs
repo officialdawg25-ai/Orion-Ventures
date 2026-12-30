@@ -81,6 +81,7 @@ static class JarvisHost {
       case "key": Keys_.Press(S(a, "key")); return true;
       case "text": Keys_.Text(S(a, "text")); return true;
       case "media": Keys_.Media(S(a, "action")); return true;
+      case "playing": return Audio.Playing();
       case "power.do": PowerDo(S(a, "action")); return true;
       default: throw new Exception("unknown operation");
     }
@@ -88,13 +89,20 @@ static class JarvisHost {
 
   // ---- audio -------------------------------------------------------------------------------------------
   static class Audio {
-    static IAudioEndpointVolume Open() {
+    static IAudioEndpointVolume Open() { return Get<IAudioEndpointVolume>("5CDF2C82-841E-4546-9722-0CF74078229A"); }
+    static T Get<T>(string id) where T : class {
       var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
       IMMDevice dev; int hr = en.GetDefaultAudioEndpoint(0, 1, out dev);
       if (hr != 0 || dev == null) return null;
-      object o; var iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+      object o; var iid = new Guid(id);
       Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
-      return (IAudioEndpointVolume)o;
+      return (T)o;
+    }
+    /// Listens to the level of the output for up to 0.6 s, so that a pause between two notes is not mistaken for silence.
+    public static object Playing() {
+      var m = Get<IAudioMeterInformation>("C02216F6-8C67-4B5B-9D00-D008E73E0064"); if (m == null) return null;
+      for (int i = 0; i < 12; i++) { float p; if (m.GetPeakValue(out p) == 0 && p > 0.0005f) return true; Thread.Sleep(50); }
+      return false;
     }
     public static object Get() {
       var v = Open(); if (v == null) return new { available = false, level = 0, muted = false };
@@ -105,6 +113,8 @@ static class JarvisHost {
     public static void Mute(bool m) { var v = Need(); var g = Guid.Empty; int hr = v.SetMute(m, ref g); if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
     static IAudioEndpointVolume Need() { var v = Open(); if (v == null) throw new Exception("there is no audio output device"); return v; }
   }
+  [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float v); }
   [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDeviceEnumerator { [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr col); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
   [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -159,7 +169,7 @@ static class JarvisHost {
         if (tool || (GetWindow(h, 4) != IntPtr.Zero && !appw)) return true;
         var sb = new StringBuilder(512); GetWindowText(h, sb, 512); if (sb.Length == 0) return true;
         uint pid; GetWindowThreadProcessId(h, out pid);
-        try { using (var p = Process.GetProcessById((int)pid)) list.Add(new { id = h.ToInt64().ToString(CultureInfo.InvariantCulture), title = sb.ToString(), app = AppName(p, sb.ToString()), pid = (int)pid, active = h == fg, minimized = IsIconic(h) }); } catch { }
+        try { using (var p = Process.GetProcessById((int)pid)) list.Add(new { id = h.ToInt64().ToString(CultureInfo.InvariantCulture), title = sb.ToString(), app = AppName(p, sb.ToString()), pid = (int)pid, active = h == fg, minimized = IsIconic(h), maximized = IsZoomed(h) }); } catch { }
         return true;
       }, IntPtr.Zero);
       return list;
@@ -282,6 +292,7 @@ static class JarvisHost {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);

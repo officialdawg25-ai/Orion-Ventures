@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { Execution } from "../core/engine";
 import type { PointerState } from "../core/gestures";
 import type { Side } from "../core/hand";
-import type { Boot, SpeechState } from "../core/ipc";
+import type { Boot, SpeechState, Update } from "../core/ipc";
 import type { Settings } from "../core/settings";
 import type { Phase, Turn } from "../main/assistant";
 import type { Stats } from "../main/telemetry";
@@ -23,12 +23,12 @@ export type Menu = { x: number; y: number; hot: number; from: { x: number; y: nu
 export type VisionStats = { fps: number; inferMs: number; dark: boolean; motion: number; delegate: string };
 export type State = {
   view: "boot" | "hud" | "holo"; hidden: boolean; desktop: boolean; boot: Boot | null; settings: Settings | null; phase: Phase; turns: Turn[]; execs: Execution[]; stats: Stats[]; speech: SpeechState;
-  camera: SensorStatus; mic: SensorStatus; sensorError: { camera: string; mic: string }; speaking: boolean; caption: string; vision: VisionStats | null; hands: { side: Side; pose: string }[]; engaged: boolean; present: boolean | null;
+  camera: SensorStatus; mic: SensorStatus; sensorError: { camera: string; mic: string }; speaking: boolean; caption: string; vision: VisionStats | null; hands: { side: Side; pose: string }[]; engaged: boolean; present: boolean | null; update: Update | null;
   panels: PanelState[]; focus: PanelName | null; menus: Partial<Record<Side, Menu>>; drag: { item: Item; side: Side } | null; approveHold: number; settingsOpen: boolean; onboarding: boolean; calibrating: boolean; ripple: number;
 };
 export const initial = (): State => ({
   view: "boot", hidden: false, desktop: false, boot: null, settings: null, phase: "idle", turns: [], execs: [], stats: [], speech: { ready: false, error: null, listening: false, vad: false, loadMs: null },
-  camera: "off", mic: "off", sensorError: { camera: "", mic: "" }, speaking: false, caption: "", vision: null, hands: [], engaged: false, present: null, panels: [], focus: null, menus: {}, drag: null, approveHold: 0, settingsOpen: false, onboarding: false, calibrating: false, ripple: 0,
+  camera: "off", mic: "off", sensorError: { camera: "", mic: "" }, speaking: false, caption: "", vision: null, hands: [], engaged: false, present: null, update: null, panels: [], focus: null, menus: {}, drag: null, approveHold: 0, settingsOpen: false, onboarding: false, calibrating: false, ripple: 0,
 });
 let state = initial(); const subs = new Set<() => void>();
 export const get = () => state;

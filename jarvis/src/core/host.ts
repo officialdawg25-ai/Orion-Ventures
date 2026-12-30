@@ -1,7 +1,7 @@
 // The contract between the assistant and the operating system. One implementation per platform.
 export type VolumeState = { available: boolean; level: number; muted: boolean };
 export type BrightnessState = { available: boolean; level: number };
-export type WindowInfo = { id: string; title: string; app: string; pid: number; active: boolean; minimized: boolean };
+export type WindowInfo = { id: string; title: string; app: string; pid: number; active: boolean; minimized: boolean; maximized: boolean };
 export type AppInfo = { id: string; name: string };
 export type ProcessInfo = { pid: number; name: string; memMB: number; cpu: number };
 export type PowerInfo = { battery: { percent: number; charging: boolean } | null; tempC: number | null };
@@ -24,6 +24,8 @@ export interface Host {
   events(): Promise<SystemEvent[]>;
   screenshot(path: string): Promise<void>;
   key(k: KeyName): Promise<void>; typeText(t: string): Promise<void>; media(a: MediaAction): Promise<void>;
+  /** Whether sound is coming out right now. Null when the system can't say. */
+  playing(): Promise<boolean | null>;
   powerAction(a: PowerAction): Promise<void>;
   /** Pointer coordinates are fractions of the primary display. */
   pointer(x: number, y: number): void; button(down: boolean): void; wheel(dx: number, dy: number): void;

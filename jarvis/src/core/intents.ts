@@ -1,5 +1,6 @@
 // Offline command understanding. A small grammar over normalised speech; no network, no model.
 // Anything it does not recognise goes to the AI when one is connected, and is otherwise reported as not understood.
+import { windowsPage } from "./winsettings";
 export type Intent = { tool: string; args: Record<string, unknown> };
 export type Parsed =
   | { kind: "tools"; intents: Intent[] }
@@ -57,8 +58,8 @@ const RULES: Rule[] = [
   [/^(?:clear|close all|clear all)(?: the)?(?: (?:desk|panels?|screen|everything))?$/, () => UI({ type: "clear" })],
 
   // volume
-  [/^(?:unmute|turn (?:the )?sound (?:back )?on)(?: .*)?$/, () => T("volume.mute", { muted: false })],
-  [/^(?:mute|silence)(?: .*)?$/, () => T("volume.mute", { muted: true })],
+  [/^(?:unmute|turn (?:the )?sound (?:back )?on|turn (?:back )?on (?:the )?sound)(?: .*)?$/, () => T("volume.mute", { muted: false })],
+  [/^(?:mute|silence|turn (?:the )?sound off|turn off (?:the )?sound)(?: .*)?$/, () => T("volume.mute", { muted: true })],
   [/\b(?:volume|sound)\b/, (_m, s) => {
     if (/^(?:what|how|tell me|check|is)\b/.test(s)) return T("volume.get");
     const n = numberIn(s);
@@ -127,6 +128,42 @@ const RULES: Rule[] = [
   [/^(?:open|launch|start|run|bring up|fire up)(?: up)? (.+)$/, (m) => (/^(?:my |the |a )?(?:web )?browser$/.test(m[1]) ? T("web.open_browser") : T("app.launch", { name: app(m[1]) }))],
 ];
 
+// ---- computer only
+const NTH: Record<string, number> = { first: 1, "1st": 1, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, fifth: 5, it: 1, that: 1, this: 1 };
+const ONE = "(?:the )?(first|second|third|fourth|fifth|1st|2nd|3rd|it|that|this)(?: (?:one|file|result|document))?", FOLDER = "(downloads|documents|desktop|pictures|music|videos)", LIGHT = "((?!night ?light)(?:[\\w'-]+ )*(?:lights?|lamps?))";
+const re = (s: string) => new RegExp(s);
+const DESKTOP: Rule[] = [
+  // The same words as on a phone, where Android says what they mean there.
+  [/^(play|resume|unpause|start|put on)(?: (?:the|my|some|me|a))*(?: (selected|chosen|favou?rite|current))?(?: (music|songs?|tracks?|playback|media|video|playlist))?$/, (m, s) => (m[1] === "start" || m[1] === "put on") && !m[3] ? null : T("media.play", { chosen: /\b(?:selected|chosen|favou?rite|playlist)\b|\bmy (?:music|songs?)\b/.test(s) })],
+  [/^(?:pause|stop)(?: (?:the|my))?(?: (?:music|songs?|tracks?|playback|media|video|playlist))$|^pause$/, () => T("media.control", { action: "pause" })],
+  // Windows settings
+  [/^(?:open|show)(?: (?:the|my|me))*(?: (?:windows|computer|system|pc) settings| control panel)$/, () => T("settings.open", { page: "all" })],
+  [/^(?:(?:check for|open|show|install)(?: the| my)? windows updates?)$/, () => T("settings.open", { page: "update" })],
+  [/^(?:open|show|go to|change)(?: (?:the|my|me))*(?: windows)? (.+?) settings$/, (m) => { const p = windowsPage(m[1]); return p && T("settings.open", { page: p }); }],
+  [/^(?:turn|switch) (?:on|off)(?: (?:the|my))? (.+)$|^(?:turn|switch)(?: (?:the|my))? (.+) (?:on|off)$/, (m) => { const s = m[1] ?? m[2]; return /^(?:blue ?tooth|wi-?fi|wireless|(?:air|aero)\w*plane mode|flight mode|vpn|night ?light|do not disturb|focus(?: mode| assist)?|dark mode|notifications)$/.test(s) ? T("settings.open", { page: windowsPage(s) }) : null; }],
+  // this app
+  [/^(?:check for (?:an? )?(?:new )?(?:updates?|versions?)|is there (?:an? )?(?:new )?(?:update|version)|update (?:yourself|jarvis))$/, () => T("app.update")],
+  // files from the last search
+  [re(`^(move|copy) ${ONE} (?:to|into|in)(?: (?:the|my))? ${FOLDER}(?: folder)?$`), (m) => T(`files.${m[1]}`, { index: NTH[m[2]], folder: m[3] })],
+  [re(`^rename ${ONE} (?:to|as) (.+)$`), (m) => T("files.rename", { index: NTH[m[1]], name: m[2] })],
+  [re(`^(?:delete|remove|bin|trash) ${ONE}$`), (m) => T("files.delete", { index: NTH[m[1]] })],
+  [re(`^(?:create|make|add)(?: a)?(?: new)? folder (?:called|named)? ?(.+?)(?: (?:in|on|inside)(?: (?:the|my))? ${FOLDER}(?: folder)?)?$`), (m) => T("files.create_folder", { name: m[1], ...(m[2] ? { in: m[2] } : {}) })],
+  // GitHub
+  [/^(?:create|open|file|add|make)(?: an?)?(?: new)? issue (?:in|on|for)(?: the)? (.+?)(?: repository| repo)? (?:called|titled|saying|named|that says) (.+)$/, (m) => T("github.create_issue", { repo: m[1], title: m[2] })],
+  [/^(?:what|which|show|list|read|any|are there|how many|do i have|check)\b(?!.*\bwindows\b).*?\b(issues|pull requests|commits)\b(?:.*?\b(?:in|on|of|for)(?: the)? (.+?)(?: repository| repo)?)?$/, (m) => T("github.read", { what: m[1] === "pull requests" ? "pulls" : m[1], ...(m[2] ? { repo: m[2] } : {}) })],
+  [/^(?:did|has|is|how is|how's|what's|what is|check|show)\b.*?\b(?:builds?|pipeline)\b(?: (?:pass|passed|passing|fail|failed|status|finished|doing|green))*(?: (?:in|on|of|for)(?: the)? (.+?)(?: repository| repo)?)?(?: (?:pass|passed|passing|fail|failed|green))?$/, (m) => T("github.read", { what: "builds", ...(m[1] ? { repo: m[1] } : {}) })],
+  // connected devices that have a name of their own
+  [re(`^(?:set|dim|turn|change|brighten|put)(?: (?:up|down))?(?: (?:the|my))? ${LIGHT}(?: brightness)? (?:to|at) (.+)$`), (m) => { const n = numberIn(m[2]); return n === null ? null : T("device.set", { name: m[1], level: n }); }],
+  [/^(open|close|raise|lower)(?: (?:the|my))? ((?:[\w'-]+ )*(?:blinds?|curtains?|shutters?|garage(?: door)?))$/, (m) => T("device.set", { name: m[2], on: m[1] === "open" || m[1] === "raise" })],
+  [/^set(?: (?:the|my))? ((?:[\w'-]+ )*(?:thermostat|heating|heater)) to (.+?)(?: degrees)?$/, (m) => { const n = numberIn(m[2]); return n === null ? null : T("device.temperature", { name: m[1], degrees: n }); }],
+  [/^(?:list|show|what are)(?: (?:me|all|the|my))*(?: connected| smart| home)* devices$|^(?:what|which) (?:lights|devices) are on$/, () => T("device.list")],
+  [/^(?:what's|what is)(?: the)? ((?:temperature|humidity) (?:in|of) (?:the )?(?!(?:my |the |this )?(?:computer|pc|laptop|machine|system|processor|cpu)\b).+)$/, (m) => T("device.read", { name: m[1].replace(/^(\w+) (?:in|of) (?:the )?(.+)$/, "$2 $1") })],
+  [re(`^(?:is|are)(?: (?:the|my))? ${LIGHT} (?:on|off)$`), (m) => T("device.read", { name: m[1] })],
+  [/^(?:activate|start|set)(?: (?:the|my))? (.+?) (?:scene|mood)$|^press(?: (?:the|my))? (.+?) button$/, (m) => T("device.start", { name: m[1] ?? m[2] })],
+];
+/** Tried after everything else, because "turn X on" fits so much. */
+const DESKTOP_LAST: Rule[] = [[/^(?:turn|switch) (on|off)(?: (?:the|my))? (.+)$|^(?:turn|switch)(?: (?:the|my))? (.+) (on|off)$/, (m) => T("device.set", { name: m[2] ?? m[3], on: (m[1] ?? m[4]) === "on" })]];
+
 // ---- phone only: things a computer has no use for, or that mean something else on a phone
 /** "one and a half hours", "ninety seconds", "half an hour", "1 hour and 20 minutes" -> seconds */
 export function seconds(s: string): number | null {
@@ -189,7 +226,7 @@ export function parse(text: string, opts: { pending?: boolean; phone?: boolean }
     if (APPROVE.test(raw) || APPROVE.test(s)) return { kind: "approve", text: s };
   }
   if (/^(?:stop|quiet|be quiet|silence|shush|enough|stop talking|shut up|cancel|never ?mind)$/.test(s)) return { kind: "stop" };
-  const single = (x: string) => (opts.phone && find(x, PHONE)) || find(x, RULES), one = single(s);
+  const single = (x: string) => opts.phone ? find(x, PHONE) ?? find(x, RULES) : find(x, DESKTOP) ?? find(x, RULES) ?? find(x, DESKTOP_LAST), one = single(s);
   // Several commands in one breath: only when every part is understood.
   const parts = s.split(/\s*(?:\band then\b|\bthen\b|\band\b|\bafter that\b)\s*/).map(clean).filter(Boolean);
   // "one hour and twenty minutes" is one length of time, not two commands.

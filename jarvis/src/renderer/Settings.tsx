@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ACTIONS, DEFAULT_GESTURES, GESTURES, type GestureName } from "../core/gestures";
 import { DEFAULT_REGION } from "../core/filter";
+import type { KeyName } from "../core/ipc";
 import type { Settings as S } from "../core/settings";
 import { save, voice } from "./app-core";
 import { here, phone } from "./device";
-import { set, useStore } from "./store";
+import { get, set, useStore } from "./store";
 
 const J = window.jarvis, web = phone?.kind === "web";
 const G: Record<GestureName, string> = { palm_hold: "Hold an open palm", fist_hold: "Hold a fist", pinch: "Pinch", double_pinch: "Pinch twice", two_scroll: "Move two fingers", three_adjust: "Move three fingers up or down", three_swipe_left: "Swipe three fingers left", three_swipe_right: "Swipe three fingers right", thumb_up_hold: "Hold a thumb up", thumb_down_hold: "Hold a thumb down" };
@@ -46,7 +47,8 @@ export function Settings() {
     <Row label="Track hands with"><select value={s.camera.delegate} onChange={(e) => up("camera", { delegate: e.target.value as "auto" })}><option value="auto">Automatic</option><option value="GPU">{phone ? "Graphics chip" : "Graphics card"}</option><option value="CPU">Processor</option></select></Row>
     <Range label="Frames a second" v={s.camera.maxFps} min={10} max={60} step={5} show={(n) => String(n)} on={(v) => up("camera", { maxFps: v })} />
     <Range label="Darken the camera picture" v={s.camera.mirrorDim} min={0} max={1} on={(v) => up("camera", { mirrorDim: v })} />
-    <Check label="Notice when nobody is there" help="Uses movement only. It cannot recognise anyone." v={s.camera.presence} on={(v) => up("camera", { presence: v })} />
+    <Check label="Notice when nobody is there" help="Uses movement only. It cannot recognise anyone." v={s.camera.presence} on={(v) => up("camera", { presence: v, ...(v ? {} : { welcome: false }) })} />
+    {!phone && <Check label="Greet me when I arrive" help="The camera then stays on while JARVIS is hidden, and its mark stays on your screen. It reacts to anyone who comes in." v={s.camera.welcome} on={(v) => up("camera", { welcome: v, ...(v ? { presence: true, allowed: true } : {}) })} />}
     <Row label="Hand that moves the pointer"><select value={g.dominant} onChange={(e) => up("gestures", { dominant: e.target.value as "Left" })}><option value="Either">Either</option><option>Left</option><option>Right</option></select></Row>
     <Check label="Ask for an open palm first" help="Stops everyday hand movement from doing anything." v={g.requireEngage} on={(v) => up("gestures", { requireEngage: v })} />
     <Range label="Smoothing" v={g.smoothing} min={0} max={1} on={(v) => up("gestures", { smoothing: v })} />
@@ -64,9 +66,17 @@ export function Settings() {
     <ul className="rows">{s.projectRoots.map((p) => <li key={p}><span>{p}</span><button className="quiet" onClick={() => void save({ projectRoots: s.projectRoots.filter((x) => x !== p) })}>Remove</button></li>)}</ul>
     <div className="buttons"><button onClick={() => void J.pickFolder().then((p) => { if (p) void save({ projectRoots: [...new Set([...s.projectRoots, p])] }); })}>Add a project folder</button></div>
     <Row label="GitHub account name"><input defaultValue={s.githubOwner} pattern="[A-Za-z0-9-]*" onBlur={(e) => e.target.validity.valid && e.target.value !== s.githubOwner && void save({ githubOwner: e.target.value })} /></Row>
+    <Key which="github" label="GitHub access key" ready={boot?.keys?.github ?? false} can={boot?.canStoreKey ?? false} help="Only for private repositories and creating issues." />
     <Workspaces />
+    <h3>Music</h3>
+    <Row label="My music" help="A song or playlist file, or a link that starts with https://"><input defaultValue={s.music} maxLength={500} onBlur={(e) => e.target.value.trim() !== s.music && void save({ music: e.target.value.trim() })} /></Row>
+    <h3>Connected devices</h3>
+    <p>Lights, plugs, players and 3D printers, through your own Home Assistant. Locks and alarms are never controlled.</p>
+    <HomeUrl v={s.homeUrl} />
+    <Key which="home" label="Home Assistant access key" ready={boot?.keys?.home ?? false} can={boot?.canStoreKey ?? false} help="In Home Assistant: your profile, Security, Long-lived access tokens." />
     <h3>Start-up</h3>
-    <Check label="Start with Windows, in the background" v={s.desktop.openAtLogin} on={(v) => up("desktop", { openAtLogin: v })} /></>}
+    <Check label="Start with Windows, in the background" v={s.desktop.openAtLogin} on={(v) => up("desktop", { openAtLogin: v })} />
+    <Check label="Tell me about new versions" help="Asks GitHub once a day. Nothing installs by itself." v={s.desktop.checkUpdates} on={(v) => up("desktop", { checkUpdates: v })} /></>}
   </div>;
 }
 function AiKey({ ready, can }: { ready: boolean; can: boolean }) {
@@ -74,6 +84,16 @@ function AiKey({ ready, can }: { ready: boolean; can: boolean }) {
   const go = async (v: string | null) => { const r = await J.setAiKey(v); setMsg(r.message); if (r.ok) { setOn(v !== null); setK(""); } };
   if (on) return <div className="row"><span>Claude API key<small role="status">{msg || "Saved, encrypted. It is never shown again."}</small></span><button onClick={() => void go(null)}>Remove key</button></div>;
   return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>Claude API key<small role="status">{msg || (can ? `Stored encrypted by ${phone ? "Android" : "Windows"}, outside this screen.` : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label="Claude API key" value={k} onChange={(e) => setK(e.target.value)} /><button disabled={!can || !k}>Save key</button></form>;
+}
+function HomeUrl({ v }: { v: string }) {
+  const [bad, setBad] = useState(false);
+  return <Row label="Home Assistant address" help={bad ? "That address can't be used. Outside your home network it must start with https://" : "Such as http://homeassistant.local:8123"}><input defaultValue={v} maxLength={200} aria-invalid={bad} onBlur={(e) => { const x = e.target.value.trim(); if (x !== v) void save({ homeUrl: x }).then(() => setBad(get().settings!.homeUrl !== x)); }} /></Row>;
+}
+function Key({ which, label, ready, can, help }: { which: KeyName; label: string; ready: boolean; can: boolean; help: string }) {
+  const [k, setK] = useState(""), [on, setOn] = useState(ready), [msg, setMsg] = useState("");
+  const go = async (v: string | null) => { const r = await J.setKey(which, v); setMsg(r.message); if (r.ok) { setOn(v !== null); setK(""); const b = get().boot; if (b?.keys) set({ boot: { ...b, keys: { ...b.keys, [which]: v !== null } } }); } };
+  if (on) return <div className="row"><span>{label}<small role="status">{msg || "Saved, encrypted. It is never shown again."}</small></span><button onClick={() => void go(null)}>Remove key</button></div>;
+  return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>{label}<small role="status">{msg || (can ? help : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label={label} value={k} onChange={(e) => setK(e.target.value)} /><button disabled={!can || !k}>Save key</button></form>;
 }
 function Workspaces() {
   const s = useStore((x) => x.settings)!, [n, setN] = useState(""), [apps, setApps] = useState(""), [pr, setPr] = useState(""); const list = (t: string) => t.split(",").map((x) => x.trim()).filter(Boolean);

@@ -1,0 +1,24 @@
+// Against a real, freshly started Home Assistant: HASS is its program, for example .cache/hass/bin/hass
+import { spawn, type ChildProcess } from "node:child_process"; import { cpSync, mkdtempSync } from "node:fs"; import os from "node:os"; import path from "node:path"; import { afterAll, beforeAll, expect, it } from "vitest";
+import { ActionEngine } from "../../src/core/engine"; import { parse } from "../../src/core/intents"; import { defaultSettings } from "../../src/core/settings"; import { Devices } from "../../src/main/devices"; import { buildTools } from "../../src/main/tools"; import { until } from "../e2e/harness";
+const U = "http://127.0.0.1:8124"; let p: ChildProcess, token = "", e: ActionEngine; const cfg = mkdtempSync(path.join(os.tmpdir(), "jv-hass-"));
+const post = async (u: string, b: object | URLSearchParams, t = "") => { const form = b instanceof URLSearchParams, r = await fetch(U + u, { method: "POST", headers: { ...(form ? {} : { "content-type": "application/json" }), ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: form ? b : JSON.stringify(b) }); if (!r.ok) throw new Error(`${u} ${r.status} ${await r.text()}`); return r.json() as Promise<any>; };
+const raw = async (id: string) => (await (await fetch(`${U}/api/states/${id}`, { headers: { authorization: `Bearer ${token}` } })).json()) as any;
+/** What the user says -> what Home Assistant reports. Approves when asked and says whether it was. */
+const say = async (t: string) => { const r = parse(t); if (r.kind !== "tools") throw new Error(`${t}: ${r.kind}`); const q = e.request(r.intents[0].tool, r.intents[0].args, "voice"); let asked = false; const c = setInterval(() => { const w = e.pending(); if (w && !asked) { asked = true; e.approve(w.id, "click"); } }, 30); const x = await q; clearInterval(c); console.log(`${t} -> ${x.status}${asked ? " (approved)" : ""}: ${x.result}`); return { ...x, asked }; };
+beforeAll(async () => {
+  cpSync(path.resolve("tests/home/configuration.yaml"), path.join(cfg, "configuration.yaml")); p = spawn(process.env.HASS ?? ".cache/hass/bin/hass", ["-c", cfg, "--skip-pip"], { stdio: "ignore" });
+  await until(async () => (await fetch(`${U}/api/onboarding`)).ok, 80000, "Home Assistant");
+  const { auth_code } = await post("/api/onboarding/users", { client_id: `${U}/`, name: "Test", username: "test", password: "test-only", language: "en" }); token = (await post("/auth/token", new URLSearchParams({ grant_type: "authorization_code", code: auth_code, client_id: `${U}/` }))).access_token;
+  await until(async () => (await raw("light.kitchen_light")).state === "off", 40000, "its devices");
+  const none = null as never, s = defaultSettings(); e = new ActionEngine(buildTools({ host: none, files: none, telemetry: none, settings: () => s, devices: new Devices(() => ({ url: U, token })), github: none, openPath: none, openUrl: none, trash: none, screenshotDir: "", openSettings: none, update: none, projectRoots: () => [], ownPid: 0 }).tools, { minExposureMs: 0 });
+}, 130000); afterAll(() => { p?.kill(); });
+
+it("lists devices, but no locks", async () => { const r = await say("list my devices"); expect(r.status).toBe("succeeded"); const n = (r.data as { name: string }[]).map((x) => x.name); expect(n).toContain("Kitchen light"); expect(n).not.toContain("Front door"); });
+it("switches a light, at once", async () => { const r = await say("turn on the kitchen lights"); expect([r.status, r.asked]).toEqual(["succeeded", false]); expect((await raw("light.kitchen_light")).state).toBe("on"); });
+it("dims it", async () => { const r = await say("set the kitchen light to forty percent"); expect(r.status).toBe("succeeded"); expect((await raw("light.kitchen_light")).attributes.brightness).toBeCloseTo(102, -1); });
+it("asks before a plug, a blind or a printer", async () => { for (const [t, id, want] of [["turn on the heater plug", "switch.heater_plug", "on"], ["open the bedroom blinds", "cover.bedroom_blinds", "open"]]) { const r = await say(t); expect([r.status, r.asked]).toEqual(["succeeded", true]); expect((await raw(id)).state).toBe(want); } const r = await say("press the start print button"); expect([r.status, r.asked]).toEqual(["succeeded", true]); });
+it("activates a scene", async () => { const r = await say("activate the movie night scene"); expect(r.status).toBe("succeeded"); expect((await raw("light.kitchen_light")).state).toBe("off"); });
+it("reads a sensor", async () => { expect((await say("what's the temperature in the living room")).result).toContain("21.5 °C"); });
+it("can't open a door, whatever is asked", async () => { const r = await say("turn on the front door"); expect(r.status).toBe("failed"); expect((await raw("lock.front_door")).state).toBe("locked"); });
+it("says so when the key is wrong", async () => { const d = new Devices(() => ({ url: U, token: "a.b.c" })); await expect(d.list()).rejects.toThrow(/rejected/); });
