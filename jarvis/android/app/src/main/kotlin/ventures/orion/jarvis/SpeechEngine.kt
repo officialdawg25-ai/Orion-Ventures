@@ -55,7 +55,7 @@ class SpeechEngine(private val context: Context, private val appNames: () -> Lis
         val boost = String.format(Locale.ROOT, "%.2f", 1.5 + 1.9 * s)
         val threshold = String.format(Locale.ROOT, "%.3f", maxOf(0.03, 0.3 - 0.31 * s))
         val words = File(dir, "keywords.txt")
-        words.writeText("▁JA R VI S :$boost #$threshold @JARVIS\n▁JA R V IS :$boost #$threshold @JARVIS\n")
+        words.writeText(listOf("▁JA R VI S", "▁JA R V IS", "▁JE R VI S", "▁JE R V IS").joinToString("") { "$it :$boost #$threshold @JARVIS\n" })
         fun model(p: String) = File(dir, dir.list()!!.first { it.startsWith(p) && it.endsWith(".onnx") }).path
         ks?.release(); kws?.release()
         kws = KeywordSpotter(

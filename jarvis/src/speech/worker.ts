@@ -22,7 +22,7 @@ export class SpeechEngine {
     // Lower threshold and higher boost = easier to wake.
     const s = Math.max(0, Math.min(1, m.wake)), boost = (1.5 + 1.9 * s).toFixed(2), thr = (0.3 - 0.31 * s < 0.03 ? 0.03 : 0.3 - 0.31 * s).toFixed(3);
     fs.mkdirSync(m.tmp, { recursive: true });
-    const kw = path.join(m.tmp, "keywords.txt"); fs.writeFileSync(kw, `▁JA R VI S :${boost} #${thr} @JARVIS\n▁JA R V IS :${boost} #${thr} @JARVIS\n`);
+    const kw = path.join(m.tmp, "keywords.txt"); fs.writeFileSync(kw, ["▁JA R VI S", "▁JA R V IS", "▁JE R VI S", "▁JE R V IS"].map((x) => `${x} :${boost} #${thr} @JARVIS\n`).join("")); // a very loud or distorted "Jarvis" sounds like "Jervis"
     this.kws = new sherpa.KeywordSpotter({ featConfig: { sampleRate: SR, featureDim: 80 }, modelConfig: { transducer: { encoder: f(K, /^encoder/), decoder: f(K, /^decoder/), joiner: f(K, /^joiner/) }, tokens: path.join(K, "tokens.txt"), numThreads: 1, provider: "cpu" }, keywordsFile: kw });
     this.ks = this.kws.createStream();
     this.vad = new sherpa.Vad({ sileroVad: { model: path.join(m.models, "silero_vad.onnx"), threshold: 0.45, minSpeechDuration: 0.12, minSilenceDuration: 0.5, maxSpeechDuration: 14, windowSize: 512 }, sampleRate: SR, numThreads: 1, provider: "cpu", debug: false }, 30);

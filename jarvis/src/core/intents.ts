@@ -19,7 +19,7 @@ export function numberIn(s: string): number | null {
   return v;
 }
 
-export const WAKE = /^(?:(?:hey|hi|ok|okay|alright|all right|yo|hello)\s+)?(?:j[ae]r[vb][ieu]s+|jarvi[sz]|jervis|jardis|[dt][ae]r[vd][iu]s|javis|jarviss?|travis(?=\s|$))\b[\s,]*/i;
+export const WAKE = /^(?:(?:hey|hi|ok|okay|alright|all right|yo|hello)\s+)?(?:j[ae]r[vb][ieu]s+|jarvi[sz]|jervis|jardis|[dt][ae]r[vd][iu]s|javis|d[ae]rvish|jarviss?|travis(?=\s|$))\b[\s,]*/i;
 /** Removes a leading wake word. `addressed` is true when it was there. */
 export function stripWake(text: string): { addressed: boolean; rest: string } {
   const t = text.trim().replace(/^[^a-z0-9]+/i, "").replace(/j\.?\s?a\.?\s?r\.?\s?v\.?\s?i\.?\s?s\.?/i, "jarvis").replace(/^((?:hey|ok|okay|alright|all right|hi|hello)),/i, "$1");
