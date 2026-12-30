@@ -1,6 +1,7 @@
 // The complete list of things JARVIS can do on a phone. As on the computer: if it is not here, it cannot be done.
 import { z } from "zod";
 import type { Outcome, Tool } from "../core/engine";
+import { clockTool } from "../core/clock";
 import { best } from "../core/match";
 import type { Device, SettingsPage } from "./device";
 
@@ -14,6 +15,7 @@ const PAGE: Record<SettingsPage, string> = { all: "phone settings", wifi: "Wi-Fi
 
 export function buildPhoneTools(d: Device): Tool[] {
   const shared: Tool[] = [
+    clockTool as Tool,
     tool({ name: "system.status", description: "Read the phone's battery, memory, storage, network and uptime.", schema: none, readOnly: true, risk: 1, title: () => "Read phone status", run: async () => {
       const s = await d.stats(), b = s.power?.battery; const f = [b ? `Battery at ${b.percent} percent${b.charging ? " and charging" : ""}` : "", s.memTotalGB ? `memory ${s.memUsedGB} of ${s.memTotalGB} gigabytes` : "", s.disk ? `${Math.round(s.disk.freeGB)} gigabytes of storage free` : "", s.network.connected ? `connected${s.network.interfaces[0] ? ` by ${s.network.interfaces[0]}` : ""}` : "no network connection"].filter(Boolean).join(", "); return ok(`${f[0].toUpperCase()}${f.slice(1)}.`, true, s); } }),
     tool({ name: "web.search", description: "Open a web search in the phone's browser.", schema: z.object({ query: z.string().trim().min(1).max(300) }), risk: 1, title: (a) => `Search the web for “${a.query}”`, run: async (a) => ((await d.openUrl(`https://www.google.com/search?q=${encodeURIComponent(a.query)}`)) ? ok(`Searching for ${a.query}.`, false) : fail("The browser blocked the new page. Allow pop-ups for this site, or type the command instead of saying it.")) }),

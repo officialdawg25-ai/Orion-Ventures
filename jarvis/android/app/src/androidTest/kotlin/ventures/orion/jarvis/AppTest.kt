@@ -104,7 +104,7 @@ class AppTest {
         js("[...document.querySelectorAll('.sensor')][0].getAttribute('aria-pressed')==='true'||[...document.querySelectorAll('.sensor')][0].click()"); until("the camera", 60) { js("document.querySelector('.sensor').innerText") == "\"Camera on\"" }
         js("[...document.querySelectorAll('.holo-dock nav button')].find(b=>b.textContent==='Tracking').click()"); until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
         note("tracking: ${js("[...document.querySelectorAll('.panel .foot')].map(e=>e.innerText).join()")}"); shot("2-holo")
-        ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }
+        sh("input keyevent KEYCODE_BACK"); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }
     }
     @Test fun i_refusesWhatIsNotOnTheList() {
         js("window.__x='';const d=window.__jarvis.done;window.__jarvis.done=(i,ok,v)=>i===99999?void(window.__x=ok+' '+v):d(i,ok,v);JarvisNative.call(99999,'exec',JSON.stringify({cmd:'id'}))"); until("a refusal") { js("window.__x").contains("false Not allowed: exec") }
@@ -121,11 +121,13 @@ class AppTest {
         val v = KeyVault(ctx); try { v.save("sk-ant-test-only"); assertEquals("sk-ant-test-only", KeyVault(ctx).read()); assertFalse(File(ctx.dataDir, "shared_prefs/vault.xml").readText().contains("test-only")) } finally { v.save(null) }
     }
     @Test fun l_speaks() { val r = arrayOfNulls<String>(1); val s = Speaker(ctx) { _, on -> r[0] = on.toString() }; val n = s.voices().size; note("voices: $n"); assumeTrue("no voice on this system image", n > 0); s.say(7, "At your service.", 1f, ""); until("speech to start") { r[0] == "true" }; until("speech to end") { r[0] == "false" }; s.close() }
+    private fun recording() = audio.activeRecordingConfigurations.map { "${it.clientAudioSessionId}/${it.clientAudioSource}" }.toSet()
     @Test fun m_stopsWhenPutAway() {
+        val others = recording() // the phone's own "Hey Google" listener, for example
         js("[...document.querySelectorAll('.sensor')][1].click()"); until("the microphone", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
-        until("Android to report recording") { audio.activeRecordingConfigurations.isNotEmpty() }
-        sh("input keyevent KEYCODE_HOME"); until("the recording to end", 5) { audio.activeRecordingConfigurations.isEmpty() }
-        assertEquals("\"Microphone off\"", js("[...document.querySelectorAll('.sensor')][1].innerText")); Thread.sleep(3000); assertTrue("recording came back", audio.activeRecordingConfigurations.isEmpty())
+        until("Android to report recording") { (recording() - others).isNotEmpty() }; val mine = recording() - others; note("recording: others $others, JARVIS $mine")
+        sh("input keyevent KEYCODE_HOME"); val gone = SystemClock.elapsedRealtime(); try { until("the recording to end", 5) { (recording() intersect mine).isEmpty() } } catch (e: AssertionError) { note("still recording: ${recording()}\n" + sh("dumpsys audio").lines().filter { "session" in it && "rec" in it }.takeLast(20).joinToString("\n")); throw e }; note("recording ended after ${SystemClock.elapsedRealtime() - gone} ms, left: ${recording()}")
+        assertEquals("\"Microphone off\"", js("[...document.querySelectorAll('.sensor')][1].innerText")); Thread.sleep(3000); assertTrue("recording came back", (recording() intersect mine).isEmpty())
         sh("am start -n ${ctx.packageName}/.MainActivity"); until("the microphone to resume", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
     }
 }

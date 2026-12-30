@@ -127,7 +127,7 @@ The web page and the Android app share the Windows version's interface, gesture 
 
 | Suite | Where | What is real |
 |---|---|---|
-| 36 logic tests | Linux and Windows | Phone tools, commands and refusals |
+| 38 logic tests | Linux and Windows | Phone tools, commands and refusals |
 | 11 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
 | 13 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, wrong AI key, key encryption, spoken reply, microphone released |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime() }
     /** Camera and microphone stop as soon as JARVIS is off the screen. */
-    override fun onStop() { super.onStop(); if (::web.isInitialized) { run("window.__jarvis&&window.__jarvis.away(true)"); speaker.hush(); web.onPause() } }
+    override fun onStop() { super.onStop(); if (::web.isInitialized) { speaker.hush(); web.evaluateJavascript("window.__jarvis&&window.__jarvis.away(true)") { if (!isDestroyed && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) web.onPause() } } }
     override fun onStart() { super.onStart(); if (::web.isInitialized) { web.onResume(); run("window.__jarvis&&window.__jarvis.away(false)") } }
     override fun onDestroy() {
         super.onDestroy()

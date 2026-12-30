@@ -86,6 +86,8 @@ const RULES: Rule[] = [
   [/^(?:previous|last|go back a)(?: (?:song|track|one))$/, () => T("media.control", { action: "previous" })],
   [/^(?:play|pause|resume|unpause|stop)(?: (?:the|my|some))?(?: (?:selected|current))?(?: (?:music|song|track|playback|media|video|playlist))?$/, (_m, s) => (s === "stop" ? { kind: "stop" } : T("media.control", { action: "play_pause" }))],
   // system
+  [/^(?:what(?:'s| is)? (?:the )?(?:current )?time(?: is it)?(?: now| right now)?|what time is it(?: now| right now)?|tell me the time|do you have the time)$/, () => T("clock.read", { what: "time" })],
+  [/^(?:what(?:'s| is)? (?:the |today's )?(?:date|day)(?: is it| today| is it today)?|what(?:'s| is) today|what day is (?:it|today)(?: today)?|tell me the date)$/, () => T("clock.read", { what: "date" })],
   [/\b(?:what|which|who)\b.*\b(?:memory|ram)\b|\bmost (?:memory|ram)\b/, () => T("system.processes", { sort: "memory" })],
   [/\b(?:what|which)\b.*\b(?:cpu|processor|processing)\b|\bmost cpu\b|\bslowing\b/, () => T("system.processes", { sort: "cpu" })],
   [/\b(?:what happened to|what's wrong with|what is wrong with|diagnose|check|how is|how's|why is)\b.*\b(?:computer|pc|system|machine|laptop)\b/, () => T("system.diagnose")],

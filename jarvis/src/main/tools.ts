@@ -5,6 +5,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { KEYS, type Host, type KeyName, type WindowInfo } from "../core/host";
 import type { Outcome, Tool } from "../core/engine";
+import { clockTool } from "../core/clock";
 import { best, norm, similarity } from "../core/match";
 import type { Settings } from "../core/settings";
 import { EXECUTABLE, findProjects, type FileHit, type Files, type Project } from "./files";
@@ -116,6 +117,7 @@ export function buildTools(d: Deps): { tools: Tool[]; dispose: () => void; proje
     tool({ name: "power.lock", description: "Lock the workstation.", schema: none, risk: 1, title: () => "Lock the computer", run: async () => { await h.powerAction("lock"); return ok("Locking.", false); } }),
     power("sleep", "Put the computer to sleep", "sleep", "Going to sleep."), power("shutdown", "Shut down the computer", "shut down", "Shutting down."), power("restart", "Restart the computer", "restart", "Restarting."),
 
+    clockTool as Tool,
     tool({ name: "system.status", description: "Read live CPU, memory, disk, battery, network, uptime and temperature.", schema: none, readOnly: true, risk: 1, title: () => "Read system status",
       run: async () => { const s = await d.telemetry.read(); const b = s.power?.battery; return ok([`Processor at ${s.cpuPct ?? "an unknown"} percent`, `memory ${s.memUsedGB} of ${s.memTotalGB} gigabytes`, s.disk ? `${Math.round(s.disk.freeGB)} gigabytes free on disk` : "", b ? `battery ${b.percent} percent${b.charging ? " and charging" : ""}` : "", s.network.connected ? "" : "no network connection"].filter(Boolean).join(", ") + ".", true, s); } }),
     tool({ name: "system.processes", description: "List the processes using the most memory or CPU.", schema: z.object({ sort: z.enum(["memory", "cpu"]).default("memory") }), readOnly: true, untrusted: true, risk: 1, title: (a) => `Top processes by ${a.sort}`,
