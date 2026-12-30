@@ -150,9 +150,9 @@ The web page and the Android app share the Windows version's interface, gesture 
 | Suite | Where | What is real |
 |---|---|---|
 | 38 logic tests | Linux and Windows | Phone tools, commands and refusals |
-| 14 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
-| 15 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
-| Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then 619 more without a break: memory did not grow |
+| 16 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
+| 16 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
+| Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then hundreds more without a break (837 in the longest run): memory did not grow |
 | Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
 | Live page | The real internet address | Opens, answers a command, tracks frames |
@@ -166,3 +166,23 @@ The web page and the Android app share the Windows version's interface, gesture 
 | Hand tracking on a phone | PARTIAL | Works on real photographs. Speed on a real phone has not been measured |
 | Speech on the web page | PARTIAL | Depends on the browser's service. Never tried with the real one |
 | A real Android phone | BLOCKED | None was connected to this session |
+
+### What it costs the phone
+
+Measured on the installed release build in an Android 15 emulator without a graphics chip, where drawing falls on the processor. A real phone should need less to draw, but this was not measured.
+
+| Check | Result |
+|---|---|
+| Download | 97 MB (0.3.0: 218 MB). 121 MB installed |
+| On screen, in use, camera and microphone off | About one processor core, all drawing in software |
+| On screen, unused for 15 seconds | 7% of one core. It was 96% before the picture and the microphone meter were made to stop |
+| After leaving the app | 0.1% of one core, no wake locks, jobs, alarms, camera or service of its own |
+| Memory | About 355 MB in front. The speech models are released 45 seconds after leaving, or sooner when Android asks; about 250 MB then remains until Android reclaims it |
+| Hot phone (simulated) | Tracking slows at Android's level 2. The camera stops at level 3, with the reason shown |
+| Battery saver, or 15% and not charging | Tracking and animation slow down. Tested as logic, not by draining a phone |
+| Unused for 5 minutes (adjustable) | Camera stops, screen may switch off |
+| 4,000 random touches, turns and keys | No crash, no freeze |
+| Accessibility, automatic WCAG A and AA rules | No problems on four screens. Not tried by a person with a screen reader |
+| Known vulnerabilities in shipped libraries | None reported by `npm audit --omit=dev` |
+
+Not measured: battery drain, warmth and smoothness on a real phone, and phones with very little memory. Drawing in the emulator is slow (most frames late), which says little about a phone with a graphics chip.
