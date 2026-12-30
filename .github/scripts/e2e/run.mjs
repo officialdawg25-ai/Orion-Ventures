@@ -241,6 +241,13 @@ async function main() {
   check((await call(null, { action: "core_cycle" }, { "x-orion-cron": "wrong".repeat(8) })).status === 401, "the scheduled cycle rejects a wrong secret");
   const cycle = await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
   check(cycle.status === 200 && cycle.body.portfolios === 1, "the scheduled cycle runs with its secret", cycle);
+  const vaultCron = "vault-held-schedule-secret-".padEnd(64, "0");
+  check((await call(null, { action: "core_cycle" }, { "x-orion-cron": vaultCron })).status === 200, "the scheduled cycle accepts the secret held in the database vault");
+
+  // ---- push keys the server makes for itself
+  const pushKey = (await call(FOUNDER, { action: "core_capabilities", portfolio_id: PID })).body.push_public_key;
+  const pushKey2 = (await call(FOUNDER, { action: "core_capabilities", portfolio_id: PID })).body.push_public_key;
+  check(typeof pushKey === "string" && pushKey.length >= 80 && pushKey === pushKey2, "push keys are generated once and then reused", { pushKey, pushKey2 });
 
   // ---- phone
   const contact = { p_portfolio_id: PID, p_phone: "+27820000000", p_pin: "482913", p_quiet_start: 0, p_quiet_end: 0 };

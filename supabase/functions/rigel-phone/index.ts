@@ -8,8 +8,8 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.5
 import { gatherDigits, gatherSpeech, hangup, sameText, say, twilioConfig, twilioSignature, twiml } from "../_shared/rigel/phone.ts";
 import { handleCore } from "../boardroom/core.ts";
 import { anthropicClient, ledgerFor, loadModelConfig } from "../boardroom/runtime.ts";
+import { env } from "../_shared/rigel/settings.ts";
 
-const env = (k: string) => Deno.env.get(k) || undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Call = { id: string; portfolio_id: string; user_id: string; reason: string; subject_id: string | null; status: string; pin_verified: boolean; outcome: string; created_at: string; direction: string };
 
