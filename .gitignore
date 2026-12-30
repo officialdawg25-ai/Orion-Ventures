@@ -7,4 +7,5 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
-*.log!.env.production
+*.log
+!.env.production
