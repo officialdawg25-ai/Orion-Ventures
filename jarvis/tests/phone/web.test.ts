@@ -26,6 +26,11 @@ it("rests when nobody uses it, and starts again when asked", async () => {
   const { c, p } = await open({ settings: { ...ready, care: { restMin: 0.15 }, gestures: { requireEngage: true } } }); await hud(p); await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (x) => { const s = await g(x); s.getVideoTracks().forEach((t) => (t.enabled = false)); return s; }; }); // a camera that sees nobody
   const cam = p.locator("button.sensor", { hasText: "Camera" }); await cam.click(); await expect.poll(() => cam.innerText(), { timeout: 20000 }).toBe("Camera on"); await expect.poll(() => cam.innerText(), { timeout: 25000 }).toBe("Camera off"); await cam.click(); await expect.poll(() => cam.innerText(), { timeout: 20000 }).toBe("Camera on"); await c.close();
 }, 90000);
+it("lets the processor sleep when nobody touches it, and moves again at a touch", async () => {
+  const { c, p } = await open({ settings: ready }); await hud(p); const drawn = () => p.evaluate(async () => { const f = WebGL2RenderingContext.prototype, o = f.clear; let n = 0; f.clear = function (m) { n++; o.call(this, m); }; await new Promise((r) => setTimeout(r, 3000)); f.clear = o; return n / 3; });
+  await p.locator(".hud").click({ position: { x: 5, y: 5 } }); const busy = await drawn(); await sleep(20000); const rest = await drawn(); await p.locator(".hud").click({ position: { x: 5, y: 5 } }); await sleep(500); const again = await drawn();
+  process.stderr.write(`PICTURES a second: in use ${busy.toFixed(1)}, unused ${rest.toFixed(1)}, touched ${again.toFixed(1)}\n`); expect(rest).toBeLessThan(3); expect(rest).toBeGreaterThan(0); expect(again).toBeGreaterThan(rest * 2); await c.close();
+}, 90000);
 describe("first visit on a phone", () => {
   it("checks itself, asks before using anything, and fits the screen", async () => {
     const { c, p, errors } = await open(); await p.getByText("Orion Ventures, version").waitFor(); await sleep(900); await p.screenshot({ path: `${shots}/1-start.png` }); await hud(p); await p.getByRole("dialog", { name: "Set up" }).waitFor(); await p.screenshot({ path: `${shots}/2-setup.png` });

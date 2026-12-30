@@ -49,10 +49,10 @@ const guards = () => { const c = get().settings?.camera; return !phone && !!c?.p
 const pace = () => { if (camera.stream) camera.config({ ...get().settings!.camera, maxFps: get().hidden && !get().desktop ? 5 : Math.min(get().settings!.camera.maxFps, rested.maxFps) }); };
 
 // Phones only: less work when hot or low on battery, and rest when nobody is using it.
-let condition: Condition | null = null, lastUse = performance.now(), rested = plan(null, 0, 0); const used = () => { lastUse = performance.now(); if (phone && !rested.awake) look(); };
+let condition: Condition | null = null, lastUse = performance.now(), rested = plan(null, 0, 0); const used = () => { lastUse = performance.now(); live.unused = false; if (phone && !rested.awake) look(); };
 function look() {
   const old = rested, s = get().settings; if (!s) return; if (get().hands.length || pending(get()) || get().speaking) lastUse = performance.now();
-  rested = plan(condition, performance.now() - lastUse, s.care.restMin); live.calm = rested.calm;
+  rested = plan(condition, performance.now() - lastUse, s.care.restMin); live.calm = rested.calm; live.unused = performance.now() - lastUse > 15000;
   if (rested.cameraOff && camera.stream) { stopCamera(); caption(rested.cameraOff === "hot" ? "The phone is getting hot, so I switched the camera off." : "Nobody used the camera for a while, so I switched it off."); }
   if (rested.maxFps !== old.maxFps) pace(); if (rested.awake !== old.awake) sync();
 }

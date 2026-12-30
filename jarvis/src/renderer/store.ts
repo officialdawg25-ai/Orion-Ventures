@@ -55,4 +55,4 @@ export const closePanel = (name: PanelName) => set((s) => ({ panels: s.panels.fi
 export const patchPanel = (name: PanelName, p: Partial<PanelState>) => set((s) => ({ panels: s.panels.map((x) => (x.name === name ? { ...x, ...p } : x)) }));
 
 /** Pointers change up to 60 times a second, so they bypass React. */
-export const live: { pointers: PointerState[]; hands: import("../core/hand").RawHand[]; aspect: number; micLevel: () => number; latencyMs: number; at: number; calm: boolean } = { calm: false, pointers: [], hands: [], aspect: 16 / 9, micLevel: () => 0, latencyMs: 0, at: 0 };
+export const live: { pointers: PointerState[]; hands: import("../core/hand").RawHand[]; aspect: number; micLevel: () => number; latencyMs: number; at: number; calm: boolean; unused: boolean } = { calm: false, unused: false, pointers: [], hands: [], aspect: 16 / 9, micLevel: () => 0, latencyMs: 0, at: 0 };
