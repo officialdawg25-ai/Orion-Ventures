@@ -39,7 +39,7 @@ Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, in
 | "Jarvis, open Bluetooth settings" | Opens that page of Windows settings. You make the change there |
 | "Jarvis, find the budget file", then "copy the first one to my desktop" / "rename it to budget 2027" | Asks first, and never replaces a file |
 | "Jarvis, what issues are open in Vybe?" / "did the build pass for Vybe?" | Reads GitHub. Creating an issue asks first and needs your GitHub key |
-| "Jarvis, turn on the kitchen lights" / "press the pause print button" | Works through your own Home Assistant. Plugs, blinds, heating, buttons and scripts ask first; locks and alarms are never controlled |
+| "Jarvis, turn on the kitchen lights" / "press the pause print button" | Works through your own Home Assistant. Plugs, blinds, heating, buttons, scenes and scripts ask first. Locks and alarms are not offered |
 | "Jarvis, is there a new version?" | Checks and opens the download page. Nothing installs by itself |
 | "Jarvis, shut down the computer" | Needs "confirm shut down", or a held pinch |
 

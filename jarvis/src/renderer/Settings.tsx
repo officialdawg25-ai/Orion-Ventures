@@ -71,7 +71,7 @@ export function Settings() {
     <h3>Music</h3>
     <Row label="My music" help="A song or playlist file, or a link that starts with https://"><input defaultValue={s.music} maxLength={500} onBlur={(e) => e.target.value.trim() !== s.music && void save({ music: e.target.value.trim() })} /></Row>
     <h3>Connected devices</h3>
-    <p>Lights, plugs, players and 3D printers, through your own Home Assistant. Locks and alarms are never controlled.</p>
+    <p>Lights, plugs, players and 3D printers, through your own Home Assistant. JARVIS never uses locks or alarms itself. A scene or script of yours that contains one asks first.</p>
     <HomeUrl v={s.homeUrl} />
     <Key which="home" label="Home Assistant access key" ready={boot?.keys?.home ?? false} can={boot?.canStoreKey ?? false} help="In Home Assistant: your profile, Security, Long-lived access tokens." />
     <h3>Start-up</h3>

@@ -42,16 +42,19 @@ typed text, AI (optional) ------------------------------+       |
 | Level | Examples | Rule |
 |---|---|---|
 | 1 | Volume, open an app, screenshot | Runs at once |
-| 2 | Close a window, type text, open or run a project, move a file | One approval, by voice, hand or click |
+| 2 | Close a window, type text, open or run a project, move, copy or rename a file, create a GitHub issue, switch a plug, blind or heating, start a scene or script | One approval, by voice, hand or click |
 | 3 | Shut down, restart, sleep, delete a file | A held approval or the exact phrase |
 | 4 | Reading passwords, switching off security, hidden recording, free shell access | Always refused and logged |
 
 - Approvals need 0.6 s on screen first and expire after 30 s. A hand that was already pinching does not count.
 - The AI cannot approve its own requests. Once it has read text written by others (window titles, file names, logs), every action needs approval for the rest of that conversation.
+- An approval applies to exactly what it showed. If the search results, the front window, a script or the devices change before the answer, JARVIS acts on what was shown or not at all.
 - Files: only your document folders and project folders. No hidden files, network paths or links leading out. Programs found in a search are never opened. Nothing is overwritten, and deleting means the Recycle Bin.
-- Camera pictures and sound stay in memory and are never saved. Speech not addressed to the assistant is not transcribed. Presence detection looks only at movement.
+- Camera pictures and sound stay in memory and are never saved. Speech not addressed to the assistant is not transcribed. Presence detection looks only at movement, so it cannot tell who came in. With *Greet me when I arrive* the camera stays on while the app is hidden, and its mark stays on the screen.
 - Locking Windows switches off the camera, the microphone and desktop control. The tray menu switches both sensors off at any time.
-- The interface has no network access, no Node access and never receives the AI key.
+- The interface has no network access, no Node access and never receives a key. The keys for the AI, GitHub and Home Assistant are encrypted for the Windows account. The interface can set or remove them, never read them.
+- Connected devices go through the user's own Home Assistant. Outside the home network only an encrypted address is accepted. Locks and alarms are left out. A scene, script or button the user made could contain one, so those always ask.
+- The check for new versions asks GitHub for the list of releases. It sends nothing about the user and installs nothing.
 - Every entry in the audit log contains the fingerprint of the one before it, so an edited or removed line is noticed. Removing entries from the end is not detectable.
 - With the AI on, what you ask and the results of actions go to Anthropic. The default model requires 30-day data retention, and a declined request may be answered by a fallback model.
 
@@ -59,8 +62,10 @@ typed text, AI (optional) ------------------------------+       |
 
 | Suite | Where | What is real |
 |---|---|---|
-| 149 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI against a stand-in server, files, audit log |
-| 49 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
+| 204 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
+| 64 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
+| 8 device tests | A real Home Assistant 2026.2.3 | Light, dimming, plug, blind, button, scene, sensor; a door lock stays locked. The devices behind it are simulated |
+| 10 input and power tests | Windows Server, GitHub Actions | A window of our own records the clicks, drags and scrolls Windows delivers. Tabs in the real Edge. The display page of Settings. A real shutdown and restart, each started and taken back within five seconds. The lock screen |
 | 14 native and 5 whole-app tests | Windows Server, GitHub Actions | Notepad opened, typed into, double-clicked and closed; the real pointer; screenshot; key encryption. The hand is synthetic here |
 | Installer | Windows Server, GitHub Actions | Installed silently, then passed its own start-up check, which transcribes a recorded phrase |
 
@@ -76,9 +81,12 @@ The dim-room hand in the reference video was also run through the camera path lo
 
 - Hand tracking ran at 6 to 7 frames a second, about 0.1 s from frame to cursor. Almost all of that is software-emulated graphics. Speed on a normal PC has not been measured.
 - Speech is recognised in about 0.1 s, after 0.5 s of silence that marks the end of a sentence.
+- **Light and camera position:** the hand photographs were darkened with noise, washed out, tinted by a warm lamp, and tilted and shrunk. Every tested pose was recognised in all four. Both hands together were seen much less often in the dim and tilted pictures (2 and 6 of about 175 looks, against about 50 in good light).
+- **Voice:** commands were obeyed at an eighth of normal loudness and when loud enough to distort. A sentence that broke off did nothing. Its own voice did not trigger it, and speaking its name over it silenced it.
+@SOAK@
 - Wake word on 160 synthetic recordings: heard 30 of 32 times in each condition, no false alarm in 128 other sentences.
 
-**Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist.
+**Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist; every refusal by GitHub was explained as too many requests; a new search while a delete, move or close was waiting for approval could change what it applied to (present in 0.2.1).
 
 ## 5. Status of each requirement
 
@@ -88,25 +96,30 @@ The dim-room hand in the reference video was also run through the camera path lo
 |---|---|---|
 | Hand detection, both hands, poses | VERIFIED | Photographs and the reference clip, not a live webcam |
 | Gesture mapping, thresholds, calibration | VERIFIED | |
-| Cursor, click, double click, drag, scroll on the desktop | PARTIAL | All measured on Linux. On Windows: move and double click |
+| Cursor, click, double click, drag, scroll on the desktop | VERIFIED | On Linux with the hand photographs, and on Windows with the messages it delivers |
 | Holo desk, ring menu, panels, drag to act | VERIFIED | |
 | Wake word, commands, follow-ups, noise | VERIFIED | Synthetic voices, not a person across a room |
 | Double clap | PARTIAL | Generated claps pass. Real rooms differ, so sensitivity is adjustable |
-| Spoken replies, interruption | PARTIAL | Built. Never heard on a machine with speakers |
+| Spoken replies, interruption | PARTIAL | Interrupting it by voice is tested. The voice itself was never heard on a machine with speakers |
 | Applications, windows, screenshot on Windows | VERIFIED | |
 | Volume and mute | PARTIAL | Verified on Linux. The Windows test machine has no sound device |
 | Brightness | PARTIAL | Reports honestly when a display has no control. Never tried on one that has. Most external monitors do not |
-| Lock, sleep, shut down, restart | PARTIAL | The approval is tested. The action itself was never carried out |
-| Media keys, browser tabs | PARTIAL | Sent to Windows, which gives no confirmation |
+| Lock, sleep, shut down, restart | PARTIAL | Lock, shut down and restart were carried out on real Windows. Sleep was not |
+| Media keys, browser tabs | PARTIAL | Tabs are checked in real Edge. Play and pause are checked by listening for sound, tried on Linux only. Next and previous cannot be confirmed |
+| Play my selected music | VERIFIED | On Linux, with a stand-in for the default player. Sound was detected |
+| Pages of Windows settings | VERIFIED | One page opened on real Windows. The change itself is left to the user |
+| Connected devices | VERIFIED | Against a real Home Assistant with simulated devices |
+| Different light, camera positions and loudness | VERIFIED | Altered photographs and recordings, not a real room |
+| Extended sessions | @SOAKROW@ |
 | Files, projects, scripts, diagnosis | VERIFIED | Opening in the real VS Code is untested: a stand-in was used |
-| GitHub | PARTIAL | Opens repositories in the browser. Does not read or change them |
+| GitHub | PARTIAL | Reading issues, pull requests, builds and commits was tried on the real service. Creating an issue and finding a repository by account name were tested against a stand-in only |
 | AI conversation | PARTIAL | Tested against a stand-in server, not the live service |
 | Risk levels, approval, audit log | VERIFIED | |
-| Presence detection | PARTIAL | Built, off by default, not tested |
+| Presence detection | VERIFIED | A figure walking into an empty room, through a virtual camera. Never a real room |
 | Smooth tracking on modest hardware | BLOCKED | Needs a real PC |
 | The 14 demonstrations on your own computer | BLOCKED | No computer was connected to this session |
-| Signed installer, automatic updates | PROPOSED | Needs a code-signing certificate |
-| 3D printer control | PROPOSED | The reference shows it. It needs the printer's address and type |
+| Signed installer, automatic updates | PROPOSED | Needs a code-signing certificate. Until then JARVIS tells about a new version and opens its page |
+| 3D printer control | PARTIAL | Through Home Assistant: its buttons and scripts are pressed for real. No printer was connected |
 
 ## 6. First check on your own PC
 

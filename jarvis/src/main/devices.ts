@@ -1,12 +1,13 @@
 // Lights, plugs, media players, printers and scenes, through the user's own Home Assistant.
 // Locks, alarms and anything not listed here are left out on purpose: a misheard sentence must not open a door.
+// A scene, script or button the user made may still contain a lock, so those always ask.
 import { best } from "../core/match";
 
 export type Device = { id: string; name: string; kind: Kind; state: string; level: number | null };
 const KINDS = ["light", "switch", "fan", "media_player", "scene", "cover", "button", "script", "climate", "sensor"] as const;
 export type Kind = (typeof KINDS)[number];
-/** Things that only make light, sound or air run at once. Whatever moves, heats or feeds a machine asks first. */
-export const HARMLESS = new Set<Kind>(["light", "fan", "media_player", "scene"]);
+/** Things that only make light, sound or air run at once. Whatever moves, heats or feeds a machine asks first, and so do scenes and scripts, which can contain anything. */
+export const HARMLESS = new Set<Kind>(["light", "fan", "media_player"]);
 const LOCAL = /^(?:localhost|127(?:\.\d+){3}|10(?:\.\d+){3}|192\.168(?:\.\d+){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|\[?(?:::1|f[cd][0-9a-f]{2}:[0-9a-f:]+)\]?|[a-z0-9-]+\.(?:local|lan|home|internal)|homeassistant)$/i;
 /** The access key travels with every request, so beyond the home network the connection must be encrypted. */
 export function homeUrl(s: string): string | null {

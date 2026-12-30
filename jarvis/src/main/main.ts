@@ -58,6 +58,7 @@ const keyShape: Record<KeyName, RegExp> = { github: /^(?:gh[pousr]_[A-Za-z0-9]{2
 const secrets: Partial<Record<KeyName, string>> = {}, secretFile = (n: KeyName) => data(`${n}-key.bin`);
 function loadSecrets() { for (const n of ["github", "home"] as const) try { secrets[n] = safeStorage.decryptString(fs.readFileSync(secretFile(n))); } catch { delete secrets[n]; } }
 const GITHUB = (!app.isPackaged && process.env.JARVIS_GITHUB) || undefined;
+const devices = new Devices(() => ({ url: settings.homeUrl, token: secrets.home ?? null }));
 async function checkUpdate() { const v = await latest(GITHUB); return v && { ...v, newer: newer(v.version, app.getVersion()) }; }
 
 // ---- windows -------------------------------------------------------------------------------------------------
@@ -145,10 +146,10 @@ function init() {
   const projectRoots = () => [...new Set([...settings.projectRoots, ...guesses])].filter((p) => fs.existsSync(p));
   const files = new Files({ documents: dir("documents"), desktop: dir("desktop"), downloads: dir("downloads"), pictures: dir("pictures"), music: dir("music"), videos: dir("videos"), home }, () => [...projectRoots(), ...settings.projects.map((p) => p.path)]);
   built = buildTools({ host, files, telemetry, settings: () => settings, openPath: (p) => shell.openPath(p), openUrl: async (u) => { if (!u.startsWith("https://")) throw new Error("only https addresses can be opened"); await shell.openExternal(u); }, trash: (p) => shell.trashItem(p), screenshotDir: path.join(dir("pictures"), "Orion JARVIS"),
-    devices: new Devices(() => ({ url: settings.homeUrl, token: secrets.home ?? null })), github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
+    devices, github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
     projectRoots, ownPid: process.pid });
   engine = new ActionEngine(built.tools, { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
-  loadSecrets();
+  loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
   ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
     engine, ai, aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
