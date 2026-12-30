@@ -53,6 +53,45 @@ const provider = http.createServer((req, res) => {
   });
 });
 
+// ---- Stand-ins for Twilio, GitHub and a subsidiary's status endpoint.
+const outside = { calls: [], issues: [], runs: "failure", issuesReported: [{ key: "queue", severity: "warning", title: "Enquiry queue is growing", detail: "Test issue." }] };
+const services = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const json = (status, value) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(value)); };
+    if (req.url.includes("/Calls.json")) {
+      outside.calls.push({ auth: req.headers.authorization, form: Object.fromEntries(new URLSearchParams(body)) });
+      return json(201, { sid: `CA${outside.calls.length}` });
+    }
+    if (req.url.endsWith("/commits/HEAD")) return json(200, { sha: "a".repeat(40) });
+    if (req.url.includes("/check-runs")) return json(200, { check_runs: [{ name: "build", status: "completed", conclusion: outside.runs }] });
+    if (req.url.endsWith("/issues") && req.method === "POST") {
+      outside.issues.push({ url: req.url, ...JSON.parse(body) });
+      return json(201, { html_url: `https://github.test/issues/${outside.issues.length}` });
+    }
+    if (req.url === "/orion-status") {
+      if (req.headers.authorization !== "Bearer status-token") return json(401, {});
+      return json(200, { generated_at: new Date().toISOString(), metrics: [{ key: "open_enquiries", label: "Open enquiries", value: 3, unit: "" }, { key: "bad", label: "Bad", value: "nine" }], issues: outside.issuesReported });
+    }
+    json(404, {});
+  });
+});
+const PHONE = "http://127.0.0.1:8001/rigel-phone";
+const OUTSIDE = "http://127.0.0.1:54324";
+const integrations = {
+  TWILIO_ACCOUNT_SID: "AC_e2e", TWILIO_AUTH_TOKEN: "twilio-e2e-token", TWILIO_FROM_NUMBER: "+15005550006", TWILIO_API_BASE: OUTSIDE, RIGEL_PHONE_URL: PHONE,
+  GITHUB_TOKEN: "github-e2e", GITHUB_API_BASE: OUTSIDE, ORION_STATUS_NOCTRA_URL: `${OUTSIDE}/orion-status`, ORION_STATUS_NOCTRA_TOKEN: "status-token", RIGEL_ALLOW_INSECURE_STATUS_URLS: "true",
+};
+
+/** A webhook exactly as Twilio signs it. */
+const ring = async (query, params = {}, { sign = true } = {}) => {
+  const data = PHONE + query + Object.keys(params).sort().map((k) => k + params[k]).join("");
+  const signature = sign ? createHmac("sha1", integrations.TWILIO_AUTH_TOKEN).update(data).digest("base64") : "forged";
+  const r = await fetch(`http://127.0.0.1:8001/rigel-phone${query}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature }, body: new URLSearchParams(params).toString() });
+  return { status: r.status, xml: await r.text() };
+};
+
 const children = [];
 const start = (cmd, args, env) => {
   const c = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
@@ -69,12 +108,13 @@ const until = async (url, what, child) => {
 };
 
 const FN = "http://127.0.0.1:8000";
-const startFunction = async (extra = {}) => {
-  const c = start("deno", ["run", "--no-config", "--node-modules-dir=none", "--allow-net", "--allow-env", "--allow-read", path.join(root, "supabase/functions/boardroom/index.ts")], {
+const startFunction = async (extra = {}, name = "boardroom", port = 8000) => {
+  const c = start("deno", ["run", "--no-config", "--node-modules-dir=none", "--allow-net", "--allow-env", "--allow-read", path.join(root, `supabase/functions/${name}/index.ts`)], {
+    DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${port}`, ...integrations,
     SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_ANON_KEY: ANON, SUPABASE_SERVICE_ROLE_KEY: SERVICE, ORION_CORE_CRON_SECRET: CRON,
     NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", ANTHROPIC_API_KEY: "", ...extra,
   });
-  await until(FN, "edge function", c);
+  await until(`http://127.0.0.1:${port}`, `${name} function`, c);
   return c;
 };
 
@@ -102,6 +142,7 @@ const say = (user, message, extra = {}) => call(user, { action: "core_message", 
 async function main() {
   await new Promise((r) => gateway.listen(54321, "127.0.0.1", r));
   await new Promise((r) => provider.listen(54323, "127.0.0.1", r));
+  await new Promise((r) => services.listen(54324, "127.0.0.1", r));
   const pg = start(process.env.POSTGREST_BIN ?? "postgrest", [], {
     PGRST_DB_URI: `postgres://authenticator:authenticator@${PGHOST.startsWith("/") ? "" : PGHOST}:${PGPORT}/postgres${PGHOST.startsWith("/") ? `?host=${PGHOST}` : ""}`,
     PGRST_DB_SCHEMAS: "public", PGRST_DB_ANON_ROLE: "anon", PGRST_JWT_SECRET: SECRET, PGRST_SERVER_PORT: "54322",
@@ -183,6 +224,78 @@ async function main() {
   const cycle = await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
   check(cycle.status === 200 && cycle.body.portfolios === 1, "the scheduled cycle runs with its secret", cycle);
 
+  // ---- phone
+  const contact = { p_portfolio_id: PID, p_phone: "+27820000000", p_pin: "482913", p_quiet_start: 0, p_quiet_end: 0 };
+  check((await rest(VIEWER, "rpc/rigel_save_contact", { method: "POST", body: JSON.stringify(contact) })).status >= 400, "a viewer cannot register a phone");
+  check((await rest(FOUNDER, "rpc/rigel_save_contact", { method: "POST", body: JSON.stringify(contact) })).status < 300, "the founder registers a phone and PIN");
+  check((await rest(FOUNDER, "core_contacts?select=pin_hash")).status >= 400, "the PIN hash cannot be read back");
+  check((await rest(VIEWER, "core_contacts?select=phone")).body?.length === 0, "nobody else sees the number");
+  await startFunction({}, "rigel-phone", 8001);
+  const me = await call(FOUNDER, { action: "core_call_me", portfolio_id: PID });
+  const placed = outside.calls.at(-1);
+  check(me.status === 200 && placed?.form.To === "+27820000000" && placed.form.Url.startsWith(`${PHONE}?call=${me.body.call_id}`) && placed.auth.startsWith("Basic "), "'call me' places a call to the founder", [me, placed]);
+  check((await call(VIEWER, { action: "core_call_me", portfolio_id: PID })).status === 403, "a viewer cannot make Rigel ring anyone");
+  const testCall = `?call=${me.body.call_id}`;
+  check((await ring(`${testCall}&step=intro`, {}, { sign: false })).status === 403, "a forged webhook is refused");
+  const intro = await ring(`${testCall}&step=intro`);
+  check(/PIN/.test(intro.xml) && !/alert|approv/i.test(intro.xml), "the call says nothing about the business before the PIN", intro.xml);
+  check(/Call again|enter your PIN/i.test((await ring(`${testCall}&step=ask`, { SpeechResult: "What needs my attention?" })).xml), "questions are refused before the PIN");
+  check(/not correct/.test((await ring(`${testCall}&step=pin`, { Digits: "000000" })).xml), "a wrong PIN is rejected");
+  check(/What would you like to know/.test((await ring(`${testCall}&step=pin`, { Digits: "482913" })).xml), "the right PIN opens the line");
+  const spoken = await ring(`${testCall}&step=ask`, { SpeechResult: "Give me today's executive briefing." });
+  check(/<Say[^>]*>[^<]{20,}/.test(spoken.xml) && /Anything else/.test(spoken.xml), "a spoken question is answered from the core", spoken.xml);
+  await ring(`${testCall}&step=status`, { CallStatus: "completed" });
+  check((await rest(FOUNDER, `core_calls?id=eq.${me.body.call_id}&select=status,pin_verified`)).body?.[0]?.status === "completed", "the call is recorded as completed");
+
+  const waiting = (await rest(FOUNDER, "approval_requests?status=eq.pending&authority_level=eq.3&select=id,subject_id")).body;
+  check(waiting?.length >= 1, "approvals are waiting", waiting);
+  const before3 = outside.calls.length;
+  await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
+  const approvalCall = (await rest(FOUNDER, "core_calls?reason=eq.approval&select=id,subject_id,status")).body?.[0];
+  check(outside.calls.length === before3 + 1 && waiting.some((w) => w.id === approvalCall?.subject_id), "the cycle rings about the waiting approval", [outside.calls.length - before3, approvalCall]);
+  await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
+  check((await rest(FOUNDER, "core_calls?reason=eq.approval&select=id")).body?.length === 1, "it does not ring twice in a row");
+  const ac = `?call=${approvalCall.id}`;
+  const target = waiting.find((w) => w.id === approvalCall.subject_id);
+  await ring(`${ac}&step=intro`);
+  check(/call again/i.test((await ring(`${ac}&step=decide`, { Digits: "1" })).xml), "pressing 1 without the PIN approves nothing");
+  const menu = await ring(`${ac}&step=pin`, { Digits: "482913" });
+  check(/Press 1 to approve, 2 to reject/.test(menu.xml), "the approval is read out after the PIN", menu.xml);
+  check(/Approved and recorded/.test((await ring(`${ac}&step=decide`, { Digits: "1" })).xml), "pressing 1 approves");
+  const decided = (await rest(FOUNDER, `approval_requests?id=eq.${target.id}&select=status,decided_by,decision_note`)).body?.[0];
+  const approvedItem = (await rest(FOUNDER, `action_items?id=eq.${target.subject_id}&select=id,status`)).body?.[0];
+  check(decided?.status === "approved" && decided.decided_by === FOUNDER && /phone/.test(decided.decision_note) && approvedItem?.status === "assigned", "the decision is recorded as the founder's, by phone", [decided, approvedItem]);
+  check(/already been decided/.test((await ring(`${ac}&step=decide`, { Digits: "2" })).xml), "a decision cannot be changed by pressing again");
+
+  const inbound = await ring("", { From: "+19999999999", CallSid: "CAin" });
+  check(/not registered/.test(inbound.xml), "an unknown caller is turned away");
+  const mine = await ring("", { From: "+27820000000", CallSid: "CAin2" });
+  const lockCall = /call=([0-9a-f-]{36})/.exec(mine.xml)?.[1];
+  check(Boolean(lockCall), "the founder can ring Rigel", mine.xml);
+  let locked = "";
+  for (const pin of ["111111", "222222", "333333", "482913"]) locked = (await ring(`?call=${lockCall}&step=pin`, { Digits: pin })).xml;
+  check(/locked/.test(locked), "three wrong PINs lock the line", locked);
+
+  // ---- deployments and subsidiary reports
+  const refresh = await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
+  check(refresh.body.deployments?.checked >= 7 && refresh.body.reports?.checked === 1, "build states and a subsidiary report are fetched", refresh.body);
+  const report = (await rest(FOUNDER, "core_subsidiary_reports?select=metrics")).body?.[0];
+  check(report?.metrics.length === 1 && report.metrics[0].value === 3, "only well-formed metrics are stored", report);
+  const open = () => rest(FOUNDER, "core_alerts?status=eq.open&select=dedup_key").then((r) => r.body.map((a) => a.dedup_key));
+  const raised = await open();
+  check(raised.includes("deploy:noctra") && raised.includes("report:noctra:queue"), "a failing build and a reported issue raise alerts", raised);
+  outside.runs = "success"; outside.issuesReported = [];
+  await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
+  const after = await open();
+  check(!after.includes("deploy:noctra") && !after.includes("report:noctra:queue"), "they resolve themselves once fixed", after);
+
+  // ---- execution
+  check((await call(VIEWER, { action: "core_create_issue", portfolio_id: PID, action_item_id: approvedItem.id })).status === 403, "a viewer cannot execute anything");
+  const issue = await call(FOUNDER, { action: "core_create_issue", portfolio_id: PID, action_item_id: approvedItem.id });
+  check(issue.status === 200 && issue.body.status === "completed" && outside.issues.length === 1, "an approved action becomes a GitHub issue", issue);
+  check((await call(FOUNDER, { action: "core_create_issue", portfolio_id: PID, action_item_id: approvedItem.id })).status === 409 && outside.issues.length === 1, "it is not created twice");
+  check((await rest(FOUNDER, "core_executions?select=status,result_url")).body?.[0]?.result_url === "https://github.test/issues/1", "the result is recorded");
+
   // ---- suspend
   check((await call(VIEWER, { action: "core_suspend_agents", portfolio_id: PID })).status === 403, "a viewer cannot suspend agents");
   const stop = await call(FOUNDER, { action: "core_suspend_agents", portfolio_id: PID });
@@ -208,12 +321,23 @@ async function main() {
   check(failed.body.message?.answered_from === "failed" && /records only/i.test(JSON.stringify(failed.body.message.uncertainties)), "a provider failure falls back to records and says so", failed.body.message);
   const reserved = (await rest(null, `ai_budgets?portfolio_id=eq.${PID}&select=reserved_usd`)).body?.[0];
   check(Number(reserved?.reserved_usd) === 0, "no budget is left reserved", reserved);
+  for (let i = 0; i < 5; i++) await say(FOUNDER, "Research opportunities for Orion's expansion.");
+  const callsBefore = model.calls.length;
+  const paused = await say(FOUNDER, "Research opportunities for Orion's expansion.");
+  check(model.calls.length === callsBefore && /paused/i.test(JSON.stringify(paused.body.message?.uncertainties)), "after repeated failures the provider is left alone", paused.body.message?.uncertainties);
+
+  // ---- load: a burst is answered quickly and capped
+  const started = Date.now();
+  const burst = await Promise.all(Array.from({ length: 60 }, () => say(FOUNDER, "Good morning")));
+  const statuses = burst.reduce((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {});
+  console.log(`      (60 concurrent messages in ${Date.now() - started} ms: ${JSON.stringify(statuses)})`);
+  check(!burst.some((r) => r.status >= 500) && (statuses[429] ?? 0) >= 30, "a burst causes no server errors and no more than the limit gets through", statuses);
 }
 
 try { await main(); } catch (e) { failures++; console.log("FAIL: harness stopped:", e.message); }
 const logs = children.map((c) => c.log).join("\n");
 if (failures) console.log(logs.split("\n").slice(-30).join("\n"));
 for (const c of children) c.kill();
-gateway.close(); provider.close();
+gateway.close(); provider.close(); services.close();
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

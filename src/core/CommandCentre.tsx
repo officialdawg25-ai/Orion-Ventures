@@ -6,6 +6,7 @@ import {
 } from "../lib/core";
 import { useVoice } from "./voice";
 import { AgentCommand, CoreSettingsView, MemoryView, ReportsView, SituationView } from "./CoreViews";
+import { ExecutableActions, Integrations, PhoneAndAlerts } from "./RigelViews";
 import "./core.css";
 
 export type CoreView = "intelligence" | "situation" | "agents" | "reports" | "memory" | "settings";
@@ -90,7 +91,7 @@ export default function CommandCentre({ portfolioId, userId, role }: { portfolio
       <header className="cc-header">
         <div>
           <p className="cc-kicker">ORION VENTURES · EXECUTIVE INTELLIGENCE</p>
-          <h2 className="cc-title">{settings?.assistant_name ?? "ORION J.A.R.V.I.S."}</h2>
+          <h2 className="cc-title">{settings?.assistant_name ?? "RIGEL"}</h2>
         </div>
         <AutonomyBadge level={settings?.autonomy_level ?? 1} />
       </header>
@@ -103,11 +104,11 @@ export default function CommandCentre({ portfolioId, userId, role }: { portfolio
         ))}
       </nav>
       {view === "intelligence" && <Intelligence ctx={ctx} onNavigate={setView} />}
-      {view === "situation" && <SituationView ctx={ctx} />}
-      {view === "agents" && <AgentCommand ctx={ctx} />}
+      {view === "situation" && <><SituationView ctx={ctx} /><Integrations ctx={ctx} /></>}
+      {view === "agents" && <><AgentCommand ctx={ctx} /><ExecutableActions ctx={ctx} /></>}
       {view === "reports" && <ReportsView ctx={ctx} />}
       {view === "memory" && <MemoryView ctx={ctx} />}
-      {view === "settings" && <CoreSettingsView ctx={ctx} />}
+      {view === "settings" && <><CoreSettingsView ctx={ctx} /><PhoneAndAlerts ctx={ctx} /></>}
       {toast && <div className={`cc-toast ${toast.kind}`} role="status">{toast.message}</div>}
     </div>
   );
@@ -164,7 +165,7 @@ function Intelligence({ ctx, onNavigate }: { ctx: CoreCtx; onNavigate: (v: CoreV
   const s = ctx.settings;
   const voice = useVoice({
     lang: s?.language ?? "en-ZA", rate: Number(s?.voice_rate ?? 1), voiceName: s?.voice_name ?? "",
-    wakeWord: s?.wake_word ?? "jarvis", wakeEnabled, onFinal: (text) => void sendRef.current(text, "voice"),
+    wakeWord: s?.wake_word ?? "rigel", wakeEnabled, onFinal: (text) => void sendRef.current(text, "voice"),
   });
 
   useEffect(() => { void listThreads(ctx.portfolioId).then(setThreads).catch(() => setThreads([])); }, [ctx.portfolioId]);
@@ -223,7 +224,7 @@ function Intelligence({ ctx, onNavigate }: { ctx: CoreCtx; onNavigate: (v: CoreV
   const onSubmit = (e: FormEvent) => { e.preventDefault(); void send(draft, "text"); };
   const last = [...messages].reverse().find((m) => m.role === "core");
   const state: CoreState = voice.listening ? "listening" : busy ? "thinking" : voice.speaking ? "speaking" : "idle";
-  const stateLabel = { idle: wakeEnabled && voice.listening ? "Waiting for the wake word" : "Standing by", listening: wakeEnabled ? `Listening for “${s?.wake_word ?? "jarvis"}”` : "Listening", thinking: "Working", speaking: "Speaking" }[state];
+  const stateLabel = { idle: wakeEnabled && voice.listening ? "Waiting for the wake word" : "Standing by", listening: wakeEnabled ? `Listening for “${s?.wake_word ?? "rigel"}”` : "Listening", thinking: "Working", speaking: "Speaking" }[state];
   const activeAgents = (last?.routed_roles ?? []).map((r) => ROLE_TITLES[r] ?? r);
 
   const micToggle = () => {
@@ -270,7 +271,7 @@ function Intelligence({ ctx, onNavigate }: { ctx: CoreCtx; onNavigate: (v: CoreV
           <label className="cc-wake">
             <input type="checkbox" checked={wakeEnabled} disabled={!voice.canListen || !consented}
               onChange={(e) => { setWakeEnabled(e.target.checked); if (voice.listening) voice.stop(); }} />
-            Wake word “{s?.wake_word ?? "jarvis"}”
+            Wake word “{s?.wake_word ?? "rigel"}”
           </label>
           {voice.listening && <span className="cc-live" aria-live="polite"><span className="cc-dot" /> Microphone on</span>}
         </div>
@@ -284,7 +285,7 @@ function Intelligence({ ctx, onNavigate }: { ctx: CoreCtx; onNavigate: (v: CoreV
           {!messages.length && (
             <div className="cc-suggest">
               <p className="cc-muted">Try:</p>
-              {["Good morning, J.A.R.V.I.S.", "Give me today's executive briefing.", "Walk me through the infrastructure warning.", "How is VYBE performing?", "Can Noctra Hours help solve the issue?"].map((q) => (
+              {["Good morning, Rigel.", "Give me today's executive briefing.", "Walk me through the infrastructure warning.", "How is VYBE performing?", "Can Noctra Hours help solve the issue?"].map((q) => (
                 <button key={q} className="cc-chip" onClick={() => void send(q, "text")}>{q}</button>
               ))}
             </div>

@@ -18,7 +18,7 @@ vi.mock("../lib/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/core")>();
   return {
     ...actual,
-    getSettings: () => Promise.resolve({ portfolio_id: "p1", assistant_name: "ORION J.A.R.V.I.S.", autonomy_level: 1, language: "en-ZA", voice_name: "", voice_rate: 1, wake_word: "jarvis", timezone: "Africa/Johannesburg", briefing_hour_local: 7 }),
+    getSettings: () => Promise.resolve({ portfolio_id: "p1", assistant_name: "RIGEL", autonomy_level: 1, language: "en-ZA", voice_name: "", voice_rate: 1, wake_word: "jarvis", timezone: "Africa/Johannesburg", briefing_hour_local: 7 }),
     getSituation: () => Promise.resolve(data.situation),
     listThreads: () => Promise.resolve([]),
     listMessages: () => Promise.resolve(null as never).then(() => { throw new Error("offline"); }),
@@ -27,6 +27,16 @@ vi.mock("../lib/core", async (importOriginal) => {
     installCore: () => Promise.resolve(8),
   };
 });
+
+const rigel = vi.hoisted(() => ({ saved: [] as unknown[], issues: [] as unknown[], caps: { phone: false, phone_missing: ["TWILIO_ACCOUNT_SID"], push_public_key: null, github: false, status_endpoints: [] } }));
+vi.mock("../lib/rigel", () => ({
+  getContact: () => Promise.resolve(null), listCalls: () => Promise.resolve([]), getCapabilities: () => Promise.resolve(rigel.caps),
+  saveContact: (...args: unknown[]) => { rigel.saved.push(args); return Promise.resolve(null); }, removeContact: () => Promise.resolve(), callMe: () => Promise.resolve({ ok: false, error: "x" }),
+  listDeployments: () => Promise.resolve([]), listReports: () => Promise.resolve([]), refreshIntegrations: () => Promise.resolve({ ok: true, data: {} }),
+  listExecutableActions: () => Promise.resolve([{ id: "a9", task_ref: "TSK-000009", description: "Fix the build", status: "assigned", authority_level: 3 }]),
+  listExecutions: () => Promise.resolve([]), createIssue: (...args: unknown[]) => { rigel.issues.push(args); return Promise.resolve({ ok: false, error: "github_not_configured" }); },
+  pushSupported: () => false, enablePush: () => Promise.resolve(),
+}));
 
 import CommandCentre, { renderLite } from "./CommandCentre";
 
@@ -62,7 +72,7 @@ describe("Command centre", () => {
 
   it("answers from records, shows who answered, evidence, uncertainty and a proposal it can turn into a task", async () => {
     render(<CommandCentre portfolioId="p1" userId="u1" role="owner" />);
-    expect(await screen.findByText("ORION J.A.R.V.I.S.")).toBeTruthy();
+    expect(await screen.findByText("RIGEL")).toBeTruthy();
     expect(screen.getByText(/level 1 · advisory/i)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/message the intelligence core/i), { target: { value: "Walk me through the infrastructure warning." } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -87,7 +97,7 @@ describe("Command centre", () => {
   it("shows subsidiary health honestly: unmonitored is not healthy", async () => {
     render(<CommandCentre portfolioId="p1" userId="u1" role="viewer" />);
     fireEvent.click(await screen.findByRole("tab", { name: /situational awareness/i }));
-    const orion = screen.getByText("Orion Ventures").closest("article") as HTMLElement;
+    const orion = screen.getAllByText("Orion Ventures").map((n) => n.closest("article")).find(Boolean) as HTMLElement;
     expect(within(orion).getByText("Not monitored")).toBeTruthy();
     const vybe = screen.getAllByText("VYBE").map((n) => n.closest("article")).find(Boolean) as HTMLElement;
     expect(within(vybe).getByText("Not responding")).toBeTruthy();
@@ -95,6 +105,27 @@ describe("Command centre", () => {
     expect(screen.getByText(/no financial or product data connected/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /acknowledge/i })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: /monitor/i })).toBeNull();
+  });
+
+  it("registers a phone and says plainly when calls are not connected", async () => {
+    render(<CommandCentre portfolioId="p1" userId="u1" role="owner" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    expect(await screen.findByText(/calls are not connected yet/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/your mobile number/i), { target: { value: "+27 82 000 0000" } });
+    fireEvent.change(screen.getByLabelText(/pin you will enter/i), { target: { value: "482913" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save phone" }));
+    await waitFor(() => expect(rigel.saved).toHaveLength(1));
+    expect(rigel.saved[0]).toEqual(["p1", expect.objectContaining({ phone: "+27820000000", call_min_severity: "critical" }), "482913"]);
+  });
+
+  it("executes only on a press and reports a failure as a failure", async () => {
+    render(<CommandCentre portfolioId="p1" userId="u1" role="owner" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agent command" }));
+    const button = await screen.findByRole("button", { name: "Create GitHub issue" });
+    expect(rigel.issues).toHaveLength(0);
+    fireEvent.click(button);
+    await waitFor(() => expect(rigel.issues).toEqual([["p1", "a9"]]));
+    expect(await screen.findByText(/no issue was created: github_not_configured/i)).toBeTruthy();
   });
 
   it("asks before using the microphone and keeps text input available", async () => {

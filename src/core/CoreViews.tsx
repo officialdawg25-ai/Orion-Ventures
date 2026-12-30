@@ -343,8 +343,8 @@ export function MemoryView({ ctx }: { ctx: CoreCtx }) {
 export function CoreSettingsView({ ctx }: { ctx: CoreCtx }) {
   const s = ctx.settings;
   const [form, setForm] = useState(() => ({
-    assistant_name: s?.assistant_name ?? "ORION J.A.R.V.I.S.", autonomy_level: s?.autonomy_level ?? 1, language: s?.language ?? "en-ZA",
-    voice_name: s?.voice_name ?? "", voice_rate: Number(s?.voice_rate ?? 1), wake_word: s?.wake_word ?? "jarvis", briefing_hour_local: s?.briefing_hour_local ?? 7,
+    assistant_name: s?.assistant_name ?? "RIGEL", autonomy_level: s?.autonomy_level ?? 1, language: s?.language ?? "en-ZA",
+    voice_name: s?.voice_name ?? "", voice_rate: Number(s?.voice_rate ?? 1), wake_word: s?.wake_word ?? "rigel", briefing_hour_local: s?.briefing_hour_local ?? 7,
   }));
   const [voices, setVoices] = useState(listVoices());
   useEffect(() => {

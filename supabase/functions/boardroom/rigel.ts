@@ -1,0 +1,203 @@
+// RIGEL actions and the parts of the scheduled cycle that reach outside Orion.
+//
+//   { action: "core_call_me", portfolio_id }                    → owner/admin: ring my phone now
+//   { action: "core_refresh", portfolio_id }                    → owner/admin: fetch build states and subsidiary reports
+//   { action: "core_create_issue", portfolio_id, action_item_id } → owner/admin: open a GitHub issue for an approved action
+//   { action: "core_capabilities", portfolio_id }               → member: which outside services are configured
+
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.0";
+import { createIssue, deploymentState, fetchStatus } from "../_shared/rigel/connectors.ts";
+import { placeCall, twilioConfig } from "../_shared/rigel/phone.ts";
+import { probeAllowed } from "../_shared/core/probe.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Result = { status: number; body: Record<string, unknown> };
+const fail = (status: number, error: string, extra: Record<string, unknown> = {}): Result => ({ status, body: { error, ...extra } });
+const env = (k: string) => Deno.env.get(k) || undefined;
+const githubBase = () => env("GITHUB_API_BASE") ?? "https://api.github.com";
+/** Test-only: lets the end-to-end run use a local stand-in for a subsidiary. Never set it in production. */
+const insecureStatus = () => env("RIGEL_ALLOW_INSECURE_STATUS_URLS") === "true";
+
+type Sub = { id: string; code: string; name: string; repository: string | null };
+const subsidiaries = async (admin: SupabaseClient, pid: string) =>
+  ((await admin.from("group_subsidiaries").select("id, code, name, repository").eq("portfolio_id", pid)).data ?? []) as Sub[];
+
+const statusSource = (code: string) => {
+  const url = env(`ORION_STATUS_${code.toUpperCase()}_URL`), token = env(`ORION_STATUS_${code.toUpperCase()}_TOKEN`);
+  return url && token && (probeAllowed(url) || insecureStatus()) ? { url, token } : null;
+};
+
+export async function refreshDeployments(admin: SupabaseClient, pid: string) {
+  const token = env("GITHUB_TOKEN");
+  if (!token) return { configured: false, checked: 0, errors: [] as string[] };
+  const errors: string[] = [];
+  let checked = 0;
+  for (const s of await subsidiaries(admin, pid)) {
+    if (!s.repository) continue;
+    const r = await deploymentState(s.repository, token, githubBase());
+    if ("error" in r) { errors.push(`${s.code}: ${r.error}`); continue; }
+    checked++;
+    await admin.from("core_deployments").upsert({ subsidiary_id: s.id, portfolio_id: pid, ...r, checked_at: new Date().toISOString() });
+    const key = `deploy:${s.code}`;
+    if (r.state === "failing") {
+      await admin.rpc("rigel_raise_alert", {
+        p_portfolio_id: pid, p_subsidiary_id: s.id, p_dedup_key: key, p_category: "infrastructure", p_severity: "warning",
+        p_title: `${s.name}: build or deployment failing`, p_what: `The latest commit ${r.commit_sha.slice(0, 7)} has failing checks: ${r.failing.join(", ")}.`,
+        p_why: "A failing build can stop the next release or mean the last one did not ship.", p_evidence: [{ source: "github", url: r.url, failing: r.failing }],
+        p_recommended: "Open the failing check, then raise a task for the fix.", p_requires_human: true,
+      });
+    } else if (r.state === "passing") {
+      await admin.rpc("rigel_resolve_alert", { p_portfolio_id: pid, p_dedup_key: key, p_note: `Checks pass on ${r.commit_sha.slice(0, 7)}.` });
+    }
+  }
+  return { configured: true, checked, errors };
+}
+
+export async function refreshReports(admin: SupabaseClient, pid: string) {
+  const errors: string[] = [];
+  let checked = 0, configured = 0;
+  for (const s of await subsidiaries(admin, pid)) {
+    const source = statusSource(s.code);
+    if (!source) continue;
+    configured++;
+    const r = await fetchStatus(source.url, source.token);
+    if ("error" in r) { errors.push(`${s.code}: ${r.error}`); continue; }
+    checked++;
+    const prior = (await admin.from("core_subsidiary_reports").select("issues").eq("subsidiary_id", s.id).maybeSingle()).data;
+    await admin.from("core_subsidiary_reports").upsert({ subsidiary_id: s.id, portfolio_id: pid, ...r, fetched_at: new Date().toISOString() });
+    await admin.from("group_subsidiaries").update({ integration_level: "records" }).eq("id", s.id);
+    for (const i of r.issues) {
+      await admin.rpc("rigel_raise_alert", {
+        p_portfolio_id: pid, p_subsidiary_id: s.id, p_dedup_key: `report:${s.code}:${i.key}`, p_category: "operations", p_severity: i.severity,
+        p_title: `${s.name}: ${i.title}`, p_what: i.detail || i.title, p_why: `Reported by ${s.name}'s own status endpoint.`,
+        p_evidence: [{ source: "status_endpoint", reported_at: r.reported_at }], p_recommended: `Review with the ${s.name} team.`, p_requires_human: true,
+      });
+    }
+    for (const old of ((prior?.issues ?? []) as { key: string }[])) {
+      if (!r.issues.some((i) => i.key === old.key)) await admin.rpc("rigel_resolve_alert", { p_portfolio_id: pid, p_dedup_key: `report:${s.code}:${old.key}`, p_note: "No longer reported." });
+    }
+  }
+  return { configured: configured > 0, checked, errors };
+}
+
+/** Rings at most one person per portfolio per run; rigel_calls_due applies preferences and limits. */
+export async function ringIfNeeded(admin: SupabaseClient, pid: string) {
+  const { config } = twilioConfig(env);
+  if (!config) return { configured: false, placed: 0 };
+  const { data } = await admin.rpc("rigel_calls_due", { p_portfolio_id: pid });
+  let placed = 0;
+  for (const due of (data ?? []) as { user_id: string; phone: string; reason: string; subject_id: string }[]) {
+    if ((await ring(admin, pid, due.user_id, due.phone, due.reason, due.subject_id)).ok) placed++;
+  }
+  return { configured: true, placed };
+}
+
+async function ring(admin: SupabaseClient, pid: string, userId: string, phone: string, reason: string, subjectId: string | null) {
+  const { config, missing } = twilioConfig(env);
+  if (!config) return { ok: false as const, error: `phone_not_configured: ${missing.join(", ")}` };
+  const { data: call, error } = await admin.from("core_calls").insert({ portfolio_id: pid, user_id: userId, reason, subject_id: subjectId }).select("id").single();
+  if (error || !call) return { ok: false as const, error: "call_not_recorded" };
+  const out = await placeCall(config, phone, call.id as string);
+  if ("error" in out) {
+    await admin.from("core_calls").update({ status: "failed", error: out.error, updated_at: new Date().toISOString() }).eq("id", call.id);
+    return { ok: false as const, error: out.error };
+  }
+  await admin.from("core_calls").update({ status: "placed", provider_sid: out.sid, updated_at: new Date().toISOString() }).eq("id", call.id).eq("status", "queued");
+  return { ok: true as const, callId: call.id as string };
+}
+
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
+
+/** Sends new core notifications to the browsers and phones their owner subscribed. */
+export async function pushNotifications(admin: SupabaseClient, pid: string) {
+  const publicKey = env("VAPID_PUBLIC_KEY"), privateKey = env("VAPID_PRIVATE_KEY"), subject = env("VAPID_SUBJECT");
+  if (!publicKey || !privateKey || !subject) return { configured: false, sent: 0 };
+  const { data: notes } = await admin.from("notifications").select("id, user_id, title, kind")
+    .eq("portfolio_id", pid).is("pushed_at", null).in("kind", ["core_alert", "core_briefing", "approval_required"])
+    .gt("created_at", new Date(Date.now() - 3_600_000).toISOString()).limit(20);
+  if (!notes?.length) return { configured: true, sent: 0 };
+  const webpush = (await import("npm:web-push@3.6.7")).default;
+  webpush.setVapidDetails(subject, publicKey, privateKey);
+  let sent = 0;
+  for (const n of notes) {
+    const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", n.user_id);
+    for (const s of subs ?? []) {
+      if (!PUSH_HOSTS.test(new URL(s.endpoint as string).hostname)) continue;
+      try {
+        // Title only: lock screens are not private.
+        await webpush.sendNotification({ endpoint: s.endpoint as string, keys: { p256dh: s.p256dh as string, auth: s.auth as string } },
+          JSON.stringify({ title: "RIGEL", body: String(n.title).slice(0, 120) }), { TTL: 3600, timeout: 8000 });
+        sent++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
+        else console.error("push_failed", code ?? (e as Error).message);
+      }
+    }
+    await admin.from("notifications").update({ pushed_at: new Date().toISOString() }).eq("id", n.id);
+  }
+  return { configured: true, sent };
+}
+
+export type RigelDeps = {
+  admin: SupabaseClient; userClient: SupabaseClient; userId: string;
+  requireRole: (portfolioId: string, roles: string[]) => Promise<boolean>;
+};
+
+export async function handleRigel(action: string, body: Record<string, unknown>, d: RigelDeps): Promise<Result | null> {
+  if (!["core_call_me", "core_refresh", "core_create_issue", "core_capabilities"].includes(action)) return null;
+  const pid = String(body.portfolio_id ?? "");
+  const roles = action === "core_capabilities" ? ["owner", "admin", "editor", "viewer"] : ["owner", "admin"];
+  if (!UUID.test(pid) || !(await d.requireRole(pid, roles))) return fail(403, "access_denied");
+
+  if (action === "core_capabilities") {
+    const subs = await subsidiaries(d.admin, pid);
+    return { status: 200, body: {
+      phone: twilioConfig(env).config !== null, phone_missing: twilioConfig(env).missing,
+      push_public_key: env("VAPID_PRIVATE_KEY") && env("VAPID_SUBJECT") ? env("VAPID_PUBLIC_KEY") ?? null : null,
+      github: Boolean(env("GITHUB_TOKEN")), status_endpoints: subs.filter((s) => statusSource(s.code)).map((s) => s.code),
+    } };
+  }
+  if (action === "core_refresh") {
+    return { status: 200, body: { deployments: await refreshDeployments(d.admin, pid), reports: await refreshReports(d.admin, pid) } };
+  }
+  if (action === "core_call_me") {
+    const { data: contact } = await d.admin.from("core_contacts").select("phone").eq("portfolio_id", pid).eq("user_id", d.userId).maybeSingle();
+    if (!contact) return fail(409, "no_phone_contact");
+    const { count } = await d.admin.from("core_calls").select("id", { count: "exact", head: true })
+      .eq("user_id", d.userId).eq("reason", "test").gt("created_at", new Date(Date.now() - 3_600_000).toISOString());
+    if ((count ?? 0) >= 5) return fail(429, "too_many_calls");
+    const out = await ring(d.admin, pid, d.userId, contact.phone as string, "test", null);
+    return out.ok ? { status: 200, body: { call_id: out.callId, status: "placed" } } : fail(out.error.startsWith("phone_not_configured") ? 503 : 502, out.error);
+  }
+
+  // core_create_issue
+  const itemId = String(body.action_item_id ?? "");
+  if (!UUID.test(itemId)) return fail(400, "invalid_request");
+  const token = env("GITHUB_TOKEN");
+  if (!token) return fail(503, "github_not_configured");
+  // Read with the caller's rights.
+  const { data: item } = await d.userClient.from("action_items")
+    .select("id, task_ref, description, acceptance_criteria, status, authority_level, company_id, portfolio_id").eq("id", itemId).maybeSingle();
+  if (!item || item.portfolio_id !== pid) return fail(404, "action_not_found");
+  if (!["assigned", "accepted", "in_progress"].includes(item.status as string)) return fail(409, "action_not_ready", { detail: `The action is ${item.status}.` });
+  if ((item.authority_level as number) >= 3) {
+    const { count } = await d.admin.from("approval_requests").select("id", { count: "exact", head: true })
+      .eq("subject_type", "action_item").eq("subject_id", itemId).eq("status", "approved");
+    if (!count) return fail(409, "approval_required");
+  }
+  const subs = await subsidiaries(d.admin, pid);
+  const tagged = /^\[([^\]]+)\]/.exec(item.description as string)?.[1];
+  const { data: byCompany } = await d.admin.from("group_subsidiaries").select("repository").eq("portfolio_id", pid).eq("company_id", item.company_id).maybeSingle();
+  const repo = (tagged ? subs.find((s) => s.name === tagged)?.repository : (byCompany?.repository as string | undefined)) ?? null;
+  if (!repo) return fail(409, "no_repository");
+
+  const { data: run, error: claimError } = await d.admin.from("core_executions")
+    .insert({ portfolio_id: pid, action_item_id: itemId, kind: "github_issue", requested_by: d.userId, status: "executing" }).select("id").single();
+  if (claimError || !run) return fail(409, "already_executed");
+  const out = await createIssue(repo, `[${item.task_ref}] ${String(item.description).slice(0, 150)}`,
+    `${item.description}\n\n**Done when:** ${item.acceptance_criteria}\n\nOpened by RIGEL from ${item.task_ref} at the founder's request.`, token, githubBase());
+  const done = "url" in out;
+  await d.admin.from("core_executions").update({ status: done ? "completed" : "failed", result_url: done ? out.url : "", error: done ? "" : out.error, updated_at: new Date().toISOString() }).eq("id", run.id);
+  return done ? { status: 200, body: { status: "completed", url: out.url, repository: repo } } : fail(502, "issue_not_created", { detail: out.error });
+}

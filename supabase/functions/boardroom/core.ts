@@ -16,6 +16,7 @@ import type { ExecutionLedger, ModelClient, ModelConfig } from "../_shared/board
 import { route, type Focus, type SubsidiaryRef } from "../_shared/core/intent.ts";
 import { answerFromRecords, CORE_SCHEMA, coreSystemPrompt, coreUserPrompt, parseCoreModel, type CoreAnswer, type CoreContext, type ProposedAction } from "../_shared/core/respond.ts";
 import { probe, shouldProbe } from "../_shared/core/probe.ts";
+import { pushNotifications, refreshDeployments, refreshReports, ringIfNeeded } from "./rigel.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Result = { status: number; body: Record<string, unknown> };
@@ -59,12 +60,23 @@ export async function handleCore(action: string, body: Record<string, unknown>, 
 export async function coreCycle(admin: SupabaseClient): Promise<Record<string, unknown>> {
   const { data: settings } = await admin.from("core_settings").select("portfolio_id");
   const out: Record<string, unknown>[] = [];
-  for (const s of settings ?? []) {
-    const probes = await probePortfolio(admin, s.portfolio_id as string, false);
-    const { data: scanned } = await admin.rpc("core_scan_records", { p_portfolio_id: s.portfolio_id });
-    out.push({ portfolio_id: s.portfolio_id, ...probes, alerts_from_records: scanned ?? 0 });
-  }
+  // One failing integration must not stop the others, so each step is isolated.
+  const step = async (name: string, run: () => PromiseLike<unknown>) => {
+    try { return await run(); } catch (e) { console.error("cycle_step_failed", name, (e as Error).message); return { error: name }; }
+  };
   const { data: briefings } = await admin.rpc("core_generate_due_briefings");
+  for (const s of settings ?? []) {
+    const pid = s.portfolio_id as string;
+    out.push({
+      portfolio_id: pid,
+      probes: await step("probes", () => probePortfolio(admin, pid, false)),
+      deployments: await step("deployments", () => refreshDeployments(admin, pid)),
+      reports: await step("reports", () => refreshReports(admin, pid)),
+      alerts_from_records: await step("scan", async () => (await admin.rpc("core_scan_records", { p_portfolio_id: pid })).data ?? 0),
+      push: await step("push", () => pushNotifications(admin, pid)),
+      calls: await step("calls", () => ringIfNeeded(admin, pid)),
+    });
+  }
   return { portfolios: out.length, results: out, briefings_written: briefings ?? 0 };
 }
 
@@ -121,6 +133,9 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
       return ok({ thread_id: threadId, duplicate: true, message: answer ?? null });
     }
   }
+  // Rate limit: a runaway client or script cannot flood the core or the model budget.
+  const { data: slot } = await d.admin.rpc("rigel_take_slot", { p_portfolio_id: pid });
+  if (slot === false) return fail(429, "rate_limited", { retry_after_seconds: 60 });
   const { error: founderError } = await d.admin.from("core_messages").insert({
     portfolio_id: pid, thread_id: threadId, role: "founder", content: message, channel, client_message_id: clientMessageId,
   });
@@ -130,6 +145,13 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
   const { data: ctxData, error: ctxError } = await d.admin.rpc("core_context", { p_portfolio_id: pid, p_user_id: d.userId, p_query: message });
   if (ctxError || !ctxData) return fail(500, "context_unavailable");
   const ctx = ctxData as CoreContext;
+  // Read with the caller's own rights, so subsidiary figures follow the same row-level rules as the screen.
+  const [deployments, reports] = await Promise.all([
+    d.userClient === d.admin && !(await d.requireRole(pid, ["owner", "admin", "editor"])) ? { data: [] } : d.userClient.from("core_deployments").select("subsidiary_id, commit_sha, state, failing, checked_at").eq("portfolio_id", pid),
+    d.userClient === d.admin && !(await d.requireRole(pid, ["owner", "admin", "editor"])) ? { data: [] } : d.userClient.from("core_subsidiary_reports").select("subsidiary_id, reported_at, metrics").eq("portfolio_id", pid),
+  ]);
+  ctx.deployments = (deployments.data ?? []) as CoreContext["deployments"];
+  ctx.reports = (reports.data ?? []) as CoreContext["reports"];
   const refs: SubsidiaryRef[] = ctx.subsidiaries.map((s) => ({ code: s.code, name: s.name, aliases: s.aliases, is_holding: s.is_holding }));
   const r = route(message, refs, focus);
 
@@ -148,6 +170,9 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
       : { ...answer, text: `Noted in corporate memory${sub ? ` under ${sub.name}` : ""}: “${r.memoryText}”. Everyone in the portfolio can read it; change its sensitivity in Corporate memory if it should be narrower.` };
     answer.spoken = answer.text.replace(/[“”]/g, "");
     answeredFrom = error ? "refused" : "records";
+  } else if (d.config && r.intent !== "stop" && await providerFailing(d.admin, pid)) {
+    // Circuit breaker: after repeated provider failures, answer from records without waiting on it.
+    answer = { ...answer, uncertainties: [...answer.uncertainties, "Analysis paused for a few minutes after repeated model failures; this answer comes from records only."] };
   } else if (d.config && r.intent !== "stop") {
     // 4. Grounded model answer, owned by the lead executive if that executive is configured.
     const lead = ctx.executives.find((e) => e.role_key === r.roles[0] && e.configured);
@@ -183,6 +208,12 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
     updated_at: new Date().toISOString(),
   }).eq("id", threadId);
   return ok({ thread_id: threadId, message: saved, route: r, model_gateway: d.config ? "configured" : "not_configured" });
+}
+
+async function providerFailing(admin: SupabaseClient, pid: string): Promise<boolean> {
+  const { data } = await admin.from("agent_model_runs").select("status").eq("portfolio_id", pid).eq("context_type", "core")
+    .gt("started_at", new Date(Date.now() - 5 * 60_000).toISOString()).order("started_at", { ascending: false }).limit(5);
+  return (data?.length ?? 0) === 5 && data!.every((r) => r.status === "failed");
 }
 
 async function createTask(body: Record<string, unknown>, d: CoreDeps): Promise<Result> {

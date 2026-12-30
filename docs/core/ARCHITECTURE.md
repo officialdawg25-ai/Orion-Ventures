@@ -11,6 +11,8 @@ The core is the founder's single point of contact for the whole group. It is bui
 | Answers | `supabase/functions/_shared/core/respond.ts`: a records-only answer for every intent, plus the grounded model prompt and validated output |
 | Monitoring | `supabase/functions/_shared/core/probe.ts`: an HTTPS-only probe with SSRF guards, classification and backoff |
 | Server actions | `supabase/functions/boardroom/core.ts`, served by the existing `boardroom` edge function |
+| Phone line | `supabase/functions/rigel-phone/`: signed Twilio webhooks, PIN, keypad decisions (level 3 only), spoken questions |
+| Outside services | `boardroom/rigel.ts`, `_shared/rigel/`: build status, company reports, calls, push, GitHub issues |
 | Interface | `src/core/`: the Command Centre (Intelligence, Situational awareness, Agent command, Reports, Corporate memory, Settings) and browser voice |
 
 ## How a question is answered

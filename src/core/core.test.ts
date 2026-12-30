@@ -13,7 +13,7 @@ const subsRef: SubsidiaryRef[] = [
 
 describe("intent routing", () => {
   it.each([
-    ["J.A.R.V.I.S., give me an overview of Orion's current operational position.", "situation", [], "orion.group_ceo"],
+    ["Rigel, give me an overview of Orion's current operational position.", "situation", [], "orion.group_ceo"],
     ["How is VYBE performing?", "situation", ["vybe"], "orion.group_ceo"],
     ["Check whether Learnora has any critical infrastructure problems.", "technical", ["learnora"], "orion.group_cto"],
     ["Prepare a financial overview of all subsidiaries.", "financial", [], "orion.group_cfo"],
@@ -30,7 +30,7 @@ describe("intent routing", () => {
   });
 
   it("recognises a greeting and a memory request", () => {
-    expect(route("Good morning, J.A.R.V.I.S.", subsRef).intent).toBe("greeting");
+    expect(route("Good morning, Rigel", subsRef).intent).toBe("greeting");
     const r = route("Remember that the VYBE launch moved to March.", subsRef);
     expect(r.intent).toBe("remember");
     expect(r.memoryText).toBe("the VYBE launch moved to March.");
@@ -65,7 +65,7 @@ const sub = (over: Partial<CoreSubsidiary>): CoreSubsidiary => ({
 });
 const ctx = (over: Partial<CoreContext> = {}): CoreContext => ({
   generated_at: "2026-12-29T07:00:00Z", portfolio: { id: "p", name: "Orion Group" }, role: "owner",
-  settings: { assistant_name: "ORION J.A.R.V.I.S.", autonomy_level: 1 },
+  settings: { assistant_name: "RIGEL", autonomy_level: 1 },
   subsidiaries: [
     sub({ id: "s-vybe", code: "vybe", name: "VYBE", monitoring_enabled: true, integration_level: "health_probe", health_status: "down", last_checked_at: "2026-12-29T06:55:00Z",
       last_check: { outcome: "down", http_status: 503, latency_ms: 120, checked_at: "2026-12-29T06:55:00Z", error: "" } }),
@@ -87,7 +87,7 @@ describe("answers from records", () => {
   const morning = new Date("2026-12-29T05:30:00Z"); // 07:30 in Johannesburg
 
   it("greets with the verified position and never claims unmonitored companies are fine", () => {
-    const a = answerFromRecords(route("Good morning, J.A.R.V.I.S.", subsRef), ctx(), "Good morning", morning);
+    const a = answerFromRecords(route("Good morning, Rigel", subsRef), ctx(), "Good morning", morning);
     expect(a.text).toMatch(/^Good morning\./);
     expect(a.text).toContain("1 of 1 monitored subsidiary has problems: VYBE");
     expect(a.text).toContain("1 matter requires your attention, including 1 infrastructure warning, and 1 recorded opportunity");

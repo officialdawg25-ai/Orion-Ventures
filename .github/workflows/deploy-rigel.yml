@@ -1,0 +1,111 @@
+# Deploys Orion's database and functions. Run it by hand from the Actions tab; "dry run" only lists
+# what would change. Needs the repository secrets described in docs/rigel/DEPLOY.md.
+name: Deploy Rigel
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_ref:
+        description: Orion Supabase project ref
+        required: true
+        default: blbtppjqbpcuoivvqqhe
+      dry_run:
+        description: Only show which migrations would be applied
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-rigel
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main'
+    env:
+      PROJECT_REF: ${{ inputs.project_ref }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Check required secrets
+        run: |
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_URL SUPABASE_ANON_KEY; do
+            [ -n "${!name}" ] || { echo "::error::Missing repository secret $name"; exit 1; }
+          done
+          [[ "$PROJECT_REF" =~ ^[a-z]{20}$ ]] || { echo "::error::Invalid project ref"; exit 1; }
+
+      - name: Database migrations
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
+          else supabase db push --db-url "$SUPABASE_DB_URL" --yes; fi
+
+      - name: Set function secrets
+        if: ${{ !inputs.dry_run }}
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orion-ventures.officialdawg25.workers.dev' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BOARDROOM_MODEL_ROUTINE: ${{ vars.BOARDROOM_MODEL_ROUTINE }}
+          BOARDROOM_MODEL_STANDARD: ${{ vars.BOARDROOM_MODEL_STANDARD }}
+          BOARDROOM_MODEL_COMPLEX: ${{ vars.BOARDROOM_MODEL_COMPLEX }}
+          BOARDROOM_PRICING_JSON: ${{ vars.BOARDROOM_PRICING_JSON }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          GITHUB_READ_TOKEN: ${{ secrets.RIGEL_GITHUB_TOKEN }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
+          ORION_STATUS_NOCTRA_URL: ${{ vars.ORION_STATUS_NOCTRA_URL }}
+          ORION_STATUS_NOCTRA_TOKEN: ${{ secrets.ORION_STATUS_NOCTRA_TOKEN }}
+          ORION_STATUS_PULSE_URL: ${{ vars.ORION_STATUS_PULSE_URL }}
+          ORION_STATUS_PULSE_TOKEN: ${{ secrets.ORION_STATUS_PULSE_TOKEN }}
+        run: |
+          umask 077
+          file="$(mktemp)"
+          for name in APP_ORIGIN ANTHROPIC_API_KEY BOARDROOM_MODEL_ROUTINE BOARDROOM_MODEL_STANDARD BOARDROOM_MODEL_COMPLEX BOARDROOM_PRICING_JSON \
+                      TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER VAPID_SUBJECT \
+                      ORION_STATUS_NOCTRA_URL ORION_STATUS_NOCTRA_TOKEN ORION_STATUS_PULSE_URL ORION_STATUS_PULSE_TOKEN; do
+            [ -n "${!name}" ] && printf "%s='%s'\n" "$name" "${!name}" >> "$file"
+          done
+          [ -n "$GITHUB_READ_TOKEN" ] && printf "GITHUB_TOKEN='%s'\n" "$GITHUB_READ_TOKEN" >> "$file"
+          printf "RIGEL_PHONE_URL='https://%s.supabase.co/functions/v1/rigel-phone'\n" "$PROJECT_REF" >> "$file"
+          CRON_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$CRON_SECRET"
+          printf "ORION_CORE_CRON_SECRET='%s'\n" "$CRON_SECRET" >> "$file"
+          echo "CRON_SECRET=$CRON_SECRET" >> "$GITHUB_ENV"
+          # Notification keys are created once; replacing them would unsubscribe every device.
+          if ! supabase secrets list --project-ref "$PROJECT_REF" | grep -q VAPID_PRIVATE_KEY; then
+            npx --yes web-push@3.6.7 generate-vapid-keys --json > "$file.vapid"
+            node -e 'const k=require(process.argv[1]+".vapid");console.log(`VAPID_PUBLIC_KEY=\x27${k.publicKey}\x27\nVAPID_PRIVATE_KEY=\x27${k.privateKey}\x27`)' "$file" >> "$file"
+          fi
+          supabase secrets set --env-file "$file" --project-ref "$PROJECT_REF"
+          rm -f "$file" "$file.vapid"
+
+      - name: Deploy functions
+        if: ${{ !inputs.dry_run }}
+        run: |
+          supabase functions deploy boardroom --project-ref "$PROJECT_REF"
+          supabase functions deploy rigel-phone --no-verify-jwt --project-ref "$PROJECT_REF"
+
+      - name: Start the five-minute cycle
+        if: ${{ !inputs.dry_run }}
+        run: psql "$SUPABASE_DB_URL" -q -v project_url="https://$PROJECT_REF.supabase.co" -v anon_key="$SUPABASE_ANON_KEY" -v cron_secret="$CRON_SECRET" -f supabase/ops/enable-cycle.sql
+
+      - name: Confirm the deployed functions answer and are closed to strangers
+        if: ${{ !inputs.dry_run }}
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1"
+          a=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/boardroom" -d '{}')
+          b=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/rigel-phone" -d 'From=%2B10000000000')
+          echo "boardroom without a session: $a; phone webhook without a signature: $b"
+          [ "$a" = "401" ] && { [ "$b" = "403" ] || [ "$b" = "503" ]; }
