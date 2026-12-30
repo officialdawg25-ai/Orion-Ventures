@@ -2,6 +2,7 @@ package ventures.orion.jarvis
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -22,20 +24,23 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.webkit.WebViewCompat
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Shows the interface, which is part of the app and not a website, and answers its requests.
@@ -64,9 +69,23 @@ class MainActivity : ComponentActivity() {
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.updatePadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
-        val version = WebViewCompat.getCurrentWebViewPackage(this)?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        val engineApp = WebViewCompat.getCurrentWebViewPackage(this)
+        val version = engineApp?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
         Log.i(TAG, "Web view $version")
-        if (version < 111) { root.addView(TextView(this).apply { setText(R.string.old_webview); textSize = 18f; setPadding(48, 96, 48, 48); setTextColor(0xFFDFE9F0.toInt()) }); return }
+        if (version < 111) {
+            root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(48, 96, 48, 48)
+                addView(TextView(context).apply { setText(R.string.old_webview); textSize = 18f; setTextColor(0xFFDFE9F0.toInt()) })
+                addView(Button(context).apply {
+                    setText(R.string.update_webview)
+                    setOnClickListener {
+                        val id = engineApp?.packageName ?: "com.google.android.webview"
+                        for (u in listOf("market://details?id=$id", "https://play.google.com/store/apps/details?id=$id")) try { startActivity(Intent(Intent.ACTION_VIEW, u.toUri())); break } catch (_: ActivityNotFoundException) { }
+                    }
+                })
+            })
+            return
+        }
 
         phone = PhoneControl(this) { i -> onMain { startActivity(i) } }
         speaker = Speaker(this) { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }

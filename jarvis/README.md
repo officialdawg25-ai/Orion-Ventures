@@ -12,8 +12,9 @@ In the apps, speech and hand tracking run on your own device. On the web page ha
 
 ## Install on Android
 
-1. Open the APK link in Chrome on the phone and download it (about 210 MB).
+1. Open the APK link in Chrome on the phone and download it (about 117 MB).
 2. Open the file. Android asks you to allow installs from Chrome: allow it, go back and choose *Install*. If Play Protect warns that it doesn't know the app, choose *More details*, then *Install anyway*.
+   If it stays on *Installing* for more than a few minutes, cancel, check that the phone has 1 GB free, restart it and try again. If it says the app was not installed, remove the older JARVIS first.
 3. Open Orion JARVIS and allow the camera and microphone when it asks.
 
 Brightness needs one extra switch, which JARVIS opens for you. The microphone and camera stop when you leave the app, so the wake word works only while JARVIS is on the screen.

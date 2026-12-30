@@ -17,7 +17,7 @@ start() {
     timeout 30 adb logcat -d -s Jarvis > "$out/$1.txt"; grep -q "FATAL" <(timeout 30 adb logcat -d | grep -A12 "FATAL EXCEPTION" | tee "$out/crash.txt") && { cat "$out/crash.txt"; exit 1; }
     v=$(sed -n 's/.*Web view \([0-9]*\).*/\1/p' "$out/$1.txt" | tail -1)
     if [ -n "$v" ] && [ "$v" -lt 111 ]; then
-      sleep 3; timeout 60 adb exec-out screencap -p > "$out/$1.png"; timeout 60 adb shell uiautomator dump /sdcard/w.xml > /dev/null; adb shell cat /sdcard/w.xml | grep -q "JARVIS needs a newer" || { echo "No explanation on the screen"; exit 1; }
+      sleep 3; timeout 60 adb exec-out screencap -p > "$out/$1.png"; timeout 60 adb shell uiautomator dump /sdcard/w.xml > /dev/null; timeout 30 adb shell cat /sdcard/w.xml | grep -q "JARVIS needs a newer" || { echo "No explanation on the screen"; exit 1; }; timeout 30 adb shell cat /sdcard/w.xml | grep -qi "Open the Play Store" || { echo "No update button"; exit 1; }
       say "$1: web view $v is too old, and the screen says how to update it"; return
     fi
     if grep -q "Speech is ready" "$out/$1.txt"; then sleep 5; timeout 60 adb exec-out screencap -p > "$out/$1.png"; say "$1: web view $v, $(grep -o 'Speech is ready.*' "$out/$1.txt" | tail -1)"; return; fi
