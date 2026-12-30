@@ -15,7 +15,7 @@ const items = [
   { url: `${GH}/asr-models/${M}.tar.bz2`, sha: "21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e", dir: M, to: "models/asr", pick: /\.(onnx|txt)$|^LICENSE$/ },
   { url: `${GH}/asr-models/silero_vad.onnx`, sha: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6", to: "models/silero_vad.onnx" },
   { url: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", sha: "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1", to: "vision/hand_landmarker.task" },
-  { for: "android", url: `${GH}/asr-models/${T}.tar.bz2`, sha: "d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2", dir: T, to: "models/asr-phone", pick: /\.(onnx|txt)$|^LICENSE$/ },
+  { for: "android", url: `${GH}/asr-models/${T}.tar.bz2`, sha: "d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2", dir: T, to: "android/asr", pick: /\.(onnx|txt)$|^LICENSE$/ },
   { for: "android", url: `${GH}/v2.0.4/sherpa-onnx-2.0.4.aar`, sha: "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc", to: "android/sherpa-onnx.aar" },
 ].filter((i) => (WEB ? i.to.startsWith("vision/") : ANDROID ? i.to !== "models/asr" : i.for !== "android"));
 const sha = async (f) => { const h = createHash("sha256"); await pipeline(createReadStream(f), h); return h.digest("hex"); };

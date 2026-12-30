@@ -39,6 +39,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "build:phone": "vite build -c vite.mobile.config.ts",
+    "android:assets": "node scripts/android-assets.mjs",
     "typecheck": "tsc",
     "test": "vitest run",
     "dist": "npm run models && npm run build && electron-builder --win --x64 --publish never",

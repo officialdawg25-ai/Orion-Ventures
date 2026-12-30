@@ -13,6 +13,8 @@ export function android(n: Native): Bridge {
   const call = <T,>(name: string, args: object = {}) => new Promise<T>((ok, no) => { waiting.set(++seq, { ok, no }); n.call(seq, name, JSON.stringify(args)); });
   (window as unknown as { __jarvis: object }).__jarvis = {
     done(id: number, ok: boolean, v: unknown) { const w = waiting.get(id); waiting.delete(id); if (ok) w?.ok(v); else w?.no(new Error(String(v))); },
+    /** Android's back gesture: closes what is open. False means there was nothing to close. */
+    back() { const open = !!document.querySelector(".modal, .holo, .card"); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return open; },
     event(e: Event) { if (e.t === "tts") onTts(e.id, e.on); else if (onSpeech) onSpeech(e); else early.push(e); },
   };
   const device: Device = {
@@ -35,7 +37,7 @@ export function android(n: Native): Bridge {
   };
   let hasKey = false; const info = call<{ version: string; hasKey: boolean; model: string; android: string; voices: string[] }>("info").then((i) => { hasKey = i.hasKey; voices = i.voices.map((name) => ({ name })); return i; });
   const bridge = createBridge({
-    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "settings"], voice },
+    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), sensors: (on) => void call("awake", { on }).catch(() => {}), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "settings"], voice },
     speech: (on, v) => { onSpeech = on; for (const e of early.splice(0)) if (e.t !== "tts") on(e); let wake = v.wakeSensitivity; void call("speechStart", { wake }).catch((e) => on({ t: "error", message: e.message }));
       return { audio: (s) => { const b = new Uint8Array(s.length * 2), d = new DataView(b.buffer); for (let i = 0; i < s.length; i++) d.setInt16(i * 2, Math.max(-1, Math.min(1, s[i])) * 32767, true); let t = ""; for (let i = 0; i < b.length; i += 4096) t += String.fromCharCode(...b.subarray(i, i + 4096)); n.audio(btoa(t)); },
         listen: (ms) => void call("listen", { ms }), speaking: (o) => void call("speaking", { on: o }), reset: () => void call("speechReset"), configure: (x) => { if (x.wakeSensitivity !== wake) { wake = x.wakeSensitivity; void call("speechStart", { wake }).catch((e) => on({ t: "error", message: e.message })); } } }; },

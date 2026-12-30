@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Starts an Android emulator, runs the tests in it, then installs and starts the release build. $1: release APK for the emulator.
+set -euo pipefail
+out=test-results/android; mkdir -p "$out"; sdk="$ANDROID_HOME"; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+img="system-images;android-35;google_apis;x86_64"
+(yes || true) | sdkmanager --install emulator platform-tools "$img" > /dev/null
+echo no | avdmanager create avd -n jarvis -k "$img" -d pixel_7 --force > /dev/null
+printf 'hw.ramSize=4096\nhw.camera.front=emulated\nhw.camera.back=emulated\ndisk.dataPartition.size=6G\n' >> "$(find ~/.android ~/.config/.android -path '*jarvis.avd/config.ini' 2>/dev/null | head -1)"
+emulator -avd jarvis -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 > "$out/emulator.log" 2>&1 &
+trap 'adb logcat -d > "$out/logcat.txt" 2>/dev/null || true; adb emu kill > /dev/null 2>&1 || true' EXIT
+timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+adb shell settings put global window_animation_scale 0; adb shell input keyevent 82; adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+apk=android/app/build/outputs/apk
+adb install -r -g "$apk/debug/app-debug.apk"; adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"; adb logcat -c
+adb shell am instrument -w -r ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/tests.txt"
+adb logcat -d -s JarvisTest Jarvis | sed 's/^/LOG /' | tee "$out/notes.txt"
+adb pull /sdcard/Android/data/ventures.orion.jarvis/files "$out/screens" || true
+grep -q "^OK (" "$out/tests.txt" || { adb logcat -d | grep -E "AndroidRuntime|chromium|DEBUG" | tail -60; exit 1; }
+# The signed release build, installed the way a person would: no permissions given in advance.
+adb uninstall ventures.orion.jarvis > /dev/null; adb install "$1"; adb logcat -c; adb shell am start -W -n ventures.orion.jarvis/.MainActivity
+timeout 120 bash -c 'until adb logcat -d -s Jarvis | grep -q "Speech is ready"; do sleep 2; done'; sleep 4
+adb exec-out screencap -p > "$out/release-first-start.png"; adb logcat -d -s Jarvis; adb logcat -d | grep -E "FATAL EXCEPTION" && exit 1; echo "Release build starts and its speech self-test passes."

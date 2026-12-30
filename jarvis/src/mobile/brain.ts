@@ -15,7 +15,7 @@ export interface Speech { audio?(s: Float32Array): void; listen(ms: number): voi
 export type SpeechEvent = { t: "ready"; ms: number } | { t: "error"; message: string } | { t: "wake" } | { t: "vad"; active: boolean } | { t: "listening"; on: boolean } | { t: "text"; text: string };
 export type Parts = {
   device: Device; phone: Phone; version: string; store: Pick<Storage, "getItem" | "setItem">; speech: (on: (e: SpeechEvent) => void, voice: Settings["voice"]) => Speech;
-  checks: (sp: SpeechState) => Promise<SelfTest>[]; hide?: () => void;
+  checks: (sp: SpeechState) => Promise<SelfTest>[]; hide?: () => void; sensors?: (on: boolean) => void;
   ai?: { ready: boolean; make: (e: ActionEngine, o: () => Settings["ai"]) => Promise<Ai>; setKey: (k: string | null) => Promise<{ ok: boolean; message: string }> };
 };
 const KEY = "jarvis.settings";
@@ -62,7 +62,7 @@ export function createBridge(p: Parts): Bridge {
     run: (t, a, s) => assistant.run(t, a, s === "gesture" ? "gesture" : "ui"), hear: (t) => assistant.hear(t, "ui"), approve: async (v) => assistant.approve(v), reject: async () => assistant.reject(),
     audit: async () => ({ verify: await audit.verify(), entries: audit.recent(120) }), hide: async () => p.hide?.(), desktopPointer: async () => false, pickFolder: async () => null, appIcons: async () => (await p.device.native?.apps()) ?? [],
     audio(s) { if (away) return; if (settings.clap.enabled && clap.push(s) && !talking) push({ ch: "clap", v: null }); speech.audio?.(s); },
-    speaking(on) { talking = on; speech.speaking(on); }, uiDone: (id, say) => waits.get(id)?.(say), pointer: () => {}, overlay: () => {}, sensors: (s) => { if (!s.mic) speech.reset(); },
+    speaking(on) { talking = on; speech.speaking(on); }, uiDone: (id, say) => waits.get(id)?.(say), pointer: () => {}, overlay: () => {}, sensors: (s) => { p.sensors?.(s.camera || s.mic); if (!s.mic) speech.reset(); },
     on: (f) => { subs.add(f); return () => { subs.delete(f); }; },
   };
 }

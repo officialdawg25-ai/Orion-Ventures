@@ -1,0 +1,129 @@
+package ventures.orion.jarvis
+
+import android.graphics.Bitmap
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Base64
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runners.MethodSorters
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** The installed app on an Android system: real WebView, real models, and Android's own answer to "did it change?". */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class AppTest {
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val ctx = ins.targetContext
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    private lateinit var app: ActivityScenario<MainActivity>
+
+    @Before fun open() {
+        for (p in listOf("CAMERA", "RECORD_AUDIO")) ins.uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.$p")
+        sh("appops set ${ctx.packageName} WRITE_SETTINGS allow")
+        app = ActivityScenario.launch(MainActivity::class.java)
+        until("the interface", 90) { js("!!document.querySelector('.boot,.hud')") == "true" }
+        js("window.__say=[];window.__ex=[];window.jarvis.on(p=>{if(p.ch==='turn'&&p.v.role==='assistant')__say.push(p.v.text);if(p.ch==='turn'&&p.v.role==='user')__say.push('HEARD '+p.v.text);if(p.ch==='exec')__ex.push(p.v.tool+':'+p.v.status)});window.jarvis.saveSettings({onboarded:true,voice:{...{allowed:true,listenOnStart:false,honorific:''}}});1")
+        until("the command centre", 120) { js("!!document.querySelector('.hud')") == "true" }
+        js("[...document.querySelectorAll('.onboarding button')].at(-1)?.click()")
+    }
+    @After fun close() = app.close()
+
+    private fun sh(c: String): String = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(c)).use { it.readBytes().decodeToString().trim() }
+    private fun find(v: ViewGroup): WebView? { for (i in 0 until v.childCount) { val c = v.getChildAt(i); if (c is WebView) return c; if (c is ViewGroup) find(c)?.let { return it } }; return null }
+    private fun js(code: String): String {
+        var r = "null"; val l = CountDownLatch(1)
+        app.onActivity { a -> find(a.window.decorView as ViewGroup)!!.evaluateJavascript(code) { r = it; l.countDown() } }
+        assertTrue("page did not answer", l.await(20, TimeUnit.SECONDS)); return r
+    }
+    private fun until(what: String, seconds: Int = 20, f: () -> Boolean) { val end = SystemClock.elapsedRealtime() + seconds * 1000L; while (!f()) { if (SystemClock.elapsedRealtime() > end) { shot("failed"); throw AssertionError("Timed out waiting for $what. Page: ${try { js("document.body.innerText.slice(0,900)+JSON.stringify([window.__say,window.__ex])") } catch (_: Throwable) { "away" }}") }; Thread.sleep(150) } }
+    private fun said() = JSONArray(js("window.__say")).let { a -> List(a.length()) { a.getString(it) } }
+    private fun did() = JSONArray(js("window.__ex")).let { a -> List(a.length()) { a.getString(it) } }
+    private fun ask(t: String): String { js("window.__say=[];void window.jarvis.hear(${JSONObject.quote(t)})"); until("an answer to: $t", 25) { said().any { !it.startsWith("HEARD") } }; return said().last() }
+    private fun shot(n: String) { val b = ins.uiAutomation.takeScreenshot() ?: return; File(ctx.getExternalFilesDir(null), "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+    private fun level() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    private fun note(s: String) { Log.i("JarvisTest", s) }
+
+    @Test fun a_startsWithEverythingWorking() {
+        val checks = arrayOfNulls<String>(1)
+        js("window.jarvis.boot().then(b=>{window.__b=JSON.stringify(b.checks)});1"); until("the self-test", 120) { checks[0] = js("window.__b||null"); checks[0] != "null" }
+        val l = JSONArray(JSONArray("[${checks[0]}]").getString(0)); note("checks $l")
+        for (i in 0 until l.length()) { val c = l.getJSONObject(i); if (c.getString("name") in setOf("Phone control", "Phone sensors", "Speech recognition", "Activity log")) assertTrue(c.toString(), c.getBoolean("ok")) }
+        assertFalse(js("document.body.innerText").contains("this computer")); shot("1-home")
+    }
+    @Test fun b_changesTheRealVolume() {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        assertTrue(ask("set the volume to 80 percent").contains("Volume is at")); assertEquals(Math.round(max * 0.8f), level())
+        ask("set the volume to 20 percent"); assertEquals(Math.round(max * 0.2f), level())
+        ask("mute"); assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC)); ask("unmute"); assertFalse(audio.isStreamMute(AudioManager.STREAM_MUSIC))
+    }
+    /** A recording of a person saying "Jarvis, increase the volume" goes in as microphone sound; the phone's volume has to go up. */
+    @Test fun c_obeysAVoice() {
+        until("speech recognition", 90) { js("document.querySelector('.state')?.innerText") != "\"Loading speech recognition\"" }
+        ask("set the volume to 30 percent"); val before = level(); js("window.__say=[];window.__ex=[]")
+        val b = ctx.assets.open("check.wav").use { it.readBytes() }; val pcm = b.copyOfRange(44, b.size) + ByteArray(48000)
+        js("window.jarvis.boot().then(()=>{window.__r=1});1"); until("models", 120) { js("window.__r||0") == "1" }
+        val t = SystemClock.elapsedRealtime()
+        for (i in pcm.indices step 6400) js("JarvisNative.audio('${Base64.encodeToString(pcm.copyOfRange(i, minOf(i + 6400, pcm.size)), Base64.NO_WRAP)}')")
+        until("the volume to rise", 40) { level() > before }; until("the action to be recorded") { did().any { it == "volume.change:succeeded" } }
+        note("voice: ${said()} ${did()} after ${SystemClock.elapsedRealtime() - t} ms"); assertTrue(said().any { it.startsWith("HEARD") && it.contains("volume", true) })
+    }
+    @Test fun d_changesBrightnessAndAsksFirst() {
+        assertTrue(ask("set brightness to 60 percent").contains("60 percent")); assertEquals(153, Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS))
+    }
+    @Test fun e_switchesTheTorch() {
+        val cams = ctx.getSystemService(CameraManager::class.java); val r = ask("turn on the flashlight"); note("torch: $r")
+        val has = cams.cameraIdList.any { cams.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+        if (has) { assertEquals("Flashlight on.", r); assertEquals("Flashlight off.", ask("turn off the flashlight")) } else assertTrue(r, r.contains("no flashlight"))
+    }
+    @Test fun f_opensAnotherAppAndKnowsIt() {
+        js("window.__ex=[];void window.jarvis.run('app.launch',{name:'Settings'},'ui')")
+        until("Settings to be in front") { sh("dumpsys activity activities").lines().any { ("ResumedActivity" in it) && "com.android.settings" in it } }
+        until("JARVIS to notice") { did().contains("app.launch:succeeded") }; sh("am start -n ${ctx.packageName}/.MainActivity"); until("JARVIS again") { js("document.hidden") == "false" }
+    }
+    @Test fun g_startsATimerInTheClock() { val r = ask("set a timer for 10 minutes"); note("timer: $r"); assertTrue(r, r.contains("10 minutes") || r.contains("no clock app")); sh("am start -n ${ctx.packageName}/.MainActivity") }
+    @Test fun h_seesThroughTheCamera() {
+        js("[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click();window.jarvis.saveSettings({camera:{allowed:true}})"); until("the holo desk") { js("!!document.querySelector('.holo')") == "true" }
+        js("[...document.querySelectorAll('.sensor')][0].getAttribute('aria-pressed')==='true'||[...document.querySelectorAll('.sensor')][0].click()"); until("the camera", 60) { js("document.querySelector('.sensor').innerText") == "\"Camera on\"" }
+        js("[...document.querySelectorAll('.holo-dock nav button')].find(b=>b.textContent==='Tracking').click()"); until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
+        note("tracking: ${js("[...document.querySelectorAll('.panel .foot')].map(e=>e.innerText).join()")}"); shot("2-holo")
+        ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }
+    }
+    @Test fun i_refusesWhatIsNotOnTheList() {
+        js("window.__x='';const d=window.__jarvis.done;window.__jarvis.done=(i,ok,v)=>i===99999?void(window.__x=ok+' '+v):d(i,ok,v);JarvisNative.call(99999,'exec',JSON.stringify({cmd:'id'}))"); until("a refusal") { js("window.__x").contains("false Not allowed: exec") }
+        js("window.__x='';JarvisNative.call(99999,'openUrl',JSON.stringify({url:'file:///data/data/x'}))"); until("a refusal") { js("window.__x").contains("false Only secure") }
+        js("window.__f='';fetch('https://example.com/').then(()=>window.__f='reached',()=>window.__f='blocked')"); until("the fetch") { js("window.__f") != "\"\"" }; assertEquals("\"blocked\"", js("window.__f"))
+        js("location.href='https://example.com/'"); Thread.sleep(2500); assertEquals("\"${MainActivity.HOME}\"", js("location.href"))
+        assertTrue(ask("take a screenshot").contains("Press power and volume down")); assertTrue(ask("lock my phone").contains("power button"))
+    }
+    @Test fun j_rejectsAWrongKeyAndSavesNothing() {
+        js("window.__k='';window.jarvis.setAiKey('sk-ant-api03-this-is-not-a-real-key-000000').then(r=>window.__k=r.ok+' '+r.message)"); until("an answer", 40) { js("window.__k") != "\"\"" }
+        note("key: ${js("window.__k")}"); assertTrue(js("window.__k").startsWith("\"false")); assertTrue(js("window.__k").contains("rejected") || js("window.__k").contains("couldn't reach")); assertEquals(null, KeyVault(ctx).read())
+    }
+    @Test fun k_keepsAKeyEncrypted() {
+        val v = KeyVault(ctx); try { v.save("sk-ant-test-only"); assertEquals("sk-ant-test-only", KeyVault(ctx).read()); assertFalse(File(ctx.dataDir, "shared_prefs/vault.xml").readText().contains("test-only")) } finally { v.save(null) }
+    }
+    @Test fun l_speaks() { val r = arrayOfNulls<String>(1); val s = Speaker(ctx) { _, on -> r[0] = on.toString() }; val n = s.voices().size; note("voices: $n"); assumeTrue("no voice on this system image", n > 0); s.say(7, "At your service.", 1f, ""); until("speech to start") { r[0] == "true" }; until("speech to end") { r[0] == "false" }; s.close() }
+    @Test fun m_stopsWhenPutAway() {
+        js("[...document.querySelectorAll('.sensor')][1].click()"); until("the microphone", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
+        sh("input keyevent KEYCODE_HOME"); Thread.sleep(1500); assertFalse("still recording", sh("dumpsys audio").substringAfter("RecordActivityMonitor", "").substringBefore("Audio event log").lines().any { "session" in it && ctx.packageName in it && "active" in it }); assertEquals("\"Microphone off\"", js("[...document.querySelectorAll('.sensor')][1].innerText"))
+        sh("am start -n ${ctx.packageName}/.MainActivity"); until("the microphone to resume", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
+    }
+}
