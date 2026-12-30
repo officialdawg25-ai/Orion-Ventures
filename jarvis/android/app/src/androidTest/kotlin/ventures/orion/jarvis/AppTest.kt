@@ -152,7 +152,7 @@ class AppTest {
     private fun recording() = audio.activeRecordingConfigurations.map { "${it.clientAudioSessionId}/${it.clientAudioSource}" }.toSet()
     /** Android is told to act hot, or to save battery. JARVIS has to do less, and stop the camera when it gets serious. */
     @Test fun n_goesEasyOnAHotOrEmptyPhone() {
-        fun camera() = js("document.querySelector('.sensor').innerText"); fun fps() = Regex("(\\d+) frames a second").find(js("document.body.innerText"))?.groupValues?.get(1)?.toInt()
+        fun camera() = js("document.querySelector('.sensor').innerText")
         js("window.jarvis.saveSettings({camera:{allowed:true}}).then(()=>[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click());1"); until("the camera", 60) { camera() == "\"Camera on\"" }
         try {
             sh("cmd thermalservice override-status 2"); Thread.sleep(6000); assertEquals("\"Camera on\"", camera())
