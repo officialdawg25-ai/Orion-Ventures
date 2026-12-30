@@ -13,7 +13,12 @@ for i in $(seq 1 30); do timeout 20 adb shell pm path android > /dev/null 2>&1 &
 adb logcat -c || true; t=$(date +%s%N); timeout 300 adb install "$1"; installed; say "Installed in $(( ($(date +%s%N) - t) / 1000000 )) ms, size of the file $(stat -c %s "$1") bytes"
 start() {
   adb logcat -c || true; timeout 60 adb shell am start -n $app/.MainActivity > /dev/null
+  local again=""
   for i in $(seq 1 90); do
+    # Android's own cleaning up after an update ("pkg removed") can come late on a busy phone and close an app that was opened in the same moment. A person taps the icon again, so do that, once, for that reason only.
+    if [ -z "$again" ] && timeout 30 adb logcat -d > "$out/$1-all.txt" && grep -q "Force stopping $app .*pkg removed" "$out/$1-all.txt"; then
+      again=1; sleep 5; say "$1: Android closed the app while finishing the update, so it is opened again"; timeout 60 adb shell am start -n $app/.MainActivity > /dev/null
+    fi
     timeout 30 adb logcat -d -s Jarvis > "$out/$1.txt"; grep -q "FATAL" <(timeout 30 adb logcat -d | grep -A12 "FATAL EXCEPTION" | tee "$out/crash.txt") && { cat "$out/crash.txt"; exit 1; }
     v=$(sed -n 's/.*Web view \([0-9]*\).*/\1/p' "$out/$1.txt" | tail -1)
     if [ -n "$v" ] && [ "$v" -lt 111 ]; then

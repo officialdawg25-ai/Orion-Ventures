@@ -153,7 +153,7 @@ The web page and the Android app share the Windows version's interface, gesture 
 | 16 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
 | 16 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
 | Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then hundreds more without a break (837 in the longest run): memory did not grow |
-| Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button |
+| Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button. On Android 10, an app opened in the very moment an update finishes can be closed by Android itself (4 of 30 tries, each time the first update after starting the phone). Opening it again works |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
 | Live page | The real internet address | Opens, answers a command, tracks frames |
 
