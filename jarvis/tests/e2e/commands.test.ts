@@ -33,7 +33,8 @@ describe("approval and refusal", () => {
   it("keeps an unbroken audit log on disk", async () => { const f = path.join(d.data, "audit", "audit.jsonl"); expect(existsSync(f)).toBe(true); const v = await d.page.evaluate(() => window.jarvis.audit()); expect(v.verify.ok).toBe(true); expect(v.verify.entries).toBeGreaterThan(12); });
   it("has no Node access, no network and no key in the interface", async () => {
     const r = await d.page.evaluate(async () => ({ node: typeof (globalThis as any).require + typeof (globalThis as any).process, net: await fetch("https://example.com").then(() => "open", () => "closed"), api: Object.keys(window.jarvis).sort().join(), settings: JSON.stringify((window as any).__t.get().settings) }));
-    expect(r.node).toBe("undefinedundefined"); expect(r.net).toBe("closed"); expect(r.api).not.toMatch(/key|exec|shell/i.test(r.api.replace("setAiKey", "")) ? /./ : /$^/); expect(r.settings).not.toContain("sk-ant");
+    expect(r.node).toBe("undefinedundefined"); expect(r.net).toBe("closed"); expect(r.api.split(",").filter((x) => /key|secret|token|exec|shell/i.test(x))).toEqual(["setAiKey", "setKey"]); // both only write
+    expect(await d.page.evaluate(async () => (await window.jarvis.boot()).keys)).toEqual({ github: false, home: false }); expect(r.settings).not.toContain("sk-ant");
   });
   it("cannot read files outside the interface folder through its own address", async () => { const r = await d.page.evaluate(() => Promise.all(["/../main/main.cjs", "/%2e%2e/main/main.cjs", "/vision/%2e%2e/models/silero_vad.onnx"].map((u) => fetch(u).then((x) => x.status)))); expect(r).toEqual([404, 404, 404]); });
 });

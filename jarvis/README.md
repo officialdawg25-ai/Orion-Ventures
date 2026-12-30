@@ -5,7 +5,7 @@ A hands-free assistant. Speak to it, or use your hands in front of the camera, a
 | Version | Get it | What it controls |
 |---|---|---|
 | Android 8 or newer | [Orion-JARVIS.apk](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS.apk) | The phone: volume, brightness, flashlight, apps, music, timers, alarms, settings pages |
-| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects |
+| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/latest/download/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects, GitHub, home devices |
 | Web page | `/jarvis/` on the Orion Ventures site | Itself only. A browser does not let a page control the device |
 
 In the apps, speech and hand tracking run on your own device. On the web page hand tracking does too, but speech goes through your browser's speech service.
@@ -35,6 +35,12 @@ Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, in
 | "Jarvis, open my project" | Asks, then opens it in your editor |
 | "Jarvis, what happened to my computer?" | Checks load, memory, disk, battery and the Windows error log |
 | "Jarvis, control the desktop" | Your hand moves the Windows pointer |
+| "Jarvis, play my selected music" | Opens the song, playlist or link chosen in *Settings*, and says whether it hears it |
+| "Jarvis, open Bluetooth settings" | Opens that page of Windows settings. You make the change there |
+| "Jarvis, find the budget file", then "copy the first one to my desktop" / "rename it to budget 2027" | Asks first, and never replaces a file |
+| "Jarvis, what issues are open in Vybe?" / "did the build pass for Vybe?" | Reads GitHub. Creating an issue asks first and needs your GitHub key |
+| "Jarvis, turn on the kitchen lights" / "press the pause print button" | Works through your own Home Assistant. Plugs, blinds, heating, buttons and scripts ask first; locks and alarms are never controlled |
+| "Jarvis, is there a new version?" | Checks and opens the download page. Nothing installs by itself |
 | "Jarvis, shut down the computer" | Needs "confirm shut down", or a held pinch |
 
 | Gesture | Default meaning |
@@ -48,6 +54,8 @@ Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, in
 | Three fingers up or down / sideways | Volume / previous or next window |
 | Thumb up / thumb down | Approve / reject |
 | Hold a fist | Stop hand control |
+
+*Greet me when I arrive*, off by default, keeps the camera on while JARVIS is hidden and opens it when somebody walks in. It notices movement only and does not know who it is.
 
 Every mapping, threshold and delay can be changed in *Settings*. *Calibrate reach* fits the pointer to how far you move your hand.
 
@@ -67,6 +75,8 @@ npm start
 npm test            # logic
 npm run test:e2e    # the whole app on a private Linux desktop (needs Xvfb, openbox, pulseaudio, xdotool, wmctrl, xterm, xev, ffmpeg)
 npm run test:windows
+npx vitest run -c vitest.home.config.ts   # connected devices, needs Home Assistant (tests/home/requirements.txt)
+SOAK_MIN=60 npx vitest run -c vitest.soak.config.ts   # a long session
 npm run dist        # Windows installer
 npm run build:phone # the web page
 npm run android:assets && gradle -p android :app:assembleDebug   # the Android app, needs the Android SDK

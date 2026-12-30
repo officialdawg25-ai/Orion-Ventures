@@ -92,8 +92,8 @@ function HomeUrl({ v }: { v: string }) {
 function Key({ which, label, ready, can, help }: { which: KeyName; label: string; ready: boolean; can: boolean; help: string }) {
   const [k, setK] = useState(""), [on, setOn] = useState(ready), [msg, setMsg] = useState("");
   const go = async (v: string | null) => { const r = await J.setKey(which, v); setMsg(r.message); if (r.ok) { setOn(v !== null); setK(""); const b = get().boot; if (b?.keys) set({ boot: { ...b, keys: { ...b.keys, [which]: v !== null } } }); } };
-  if (on) return <div className="row"><span>{label}<small role="status">{msg || "Saved, encrypted. It is never shown again."}</small></span><button onClick={() => void go(null)}>Remove key</button></div>;
-  return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>{label}<small role="status">{msg || (can ? help : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label={label} value={k} onChange={(e) => setK(e.target.value)} /><button disabled={!can || !k}>Save key</button></form>;
+  if (on) return <div className="row"><span>{label}<small role="status">{msg || "Saved, encrypted. It is never shown again."}</small></span><button aria-label={`Remove ${label}`} onClick={() => void go(null)}>Remove key</button></div>;
+  return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>{label}<small role="status">{msg || (can ? help : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label={label} value={k} onChange={(e) => setK(e.target.value)} /><button aria-label={`Save ${label}`} disabled={!can || !k}>Save key</button></form>;
 }
 function Workspaces() {
   const s = useStore((x) => x.settings)!, [n, setN] = useState(""), [apps, setApps] = useState(""), [pr, setPr] = useState(""); const list = (t: string) => t.split(",").map((x) => x.trim()).filter(Boolean);
