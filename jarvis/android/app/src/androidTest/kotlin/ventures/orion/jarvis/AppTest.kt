@@ -104,11 +104,11 @@ class AppTest {
     }
     @Test fun g_startsATimerInTheClock() { val r = ask("set a timer for 10 minutes"); note("timer: $r"); assertTrue(r, r.contains("10 minutes") || r.contains("no clock app")); sh("am start -n ${ctx.packageName}/.MainActivity") }
     @Test fun h_seesThroughTheCamera() {
-        js("[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click();window.jarvis.saveSettings({camera:{allowed:true}})"); until("the holo desk") { js("!!document.querySelector('.holo')") == "true" }
-        js("[...document.querySelectorAll('.sensor')][0].getAttribute('aria-pressed')==='true'||[...document.querySelectorAll('.sensor')][0].click()"); until("the camera", 60) { js("document.querySelector('.sensor').innerText") == "\"Camera on\"" }
+        js("window.jarvis.saveSettings({camera:{allowed:true}}).then(()=>[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click());1"); until("the holo desk") { js("!!document.querySelector('.holo')") == "true" }
+        until("the camera to start with the desk", 60) { js("document.querySelector('.sensor').innerText") == "\"Camera on\"" }
         js("[...document.querySelectorAll('.holo-dock nav button')].find(b=>b.textContent==='Tracking').click()"); until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
         note("tracking: ${js("[...document.querySelectorAll('.panel .foot')].map(e=>e.innerText).join()")}"); note("h: tracking measured"); if (!again) { shot("2-holo"); note("h: picture taken") }
-        sh("input keyevent KEYCODE_BACK"); note("h: back pressed"); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }; note("h: desk closed")
+        note("h: in front: ${sh("dumpsys window").lines().firstOrNull { "mCurrentFocus" in it }?.trim()}"); sh("input keyevent KEYCODE_BACK"); note("h: back pressed"); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }; note("h: desk closed")
     }
     @Test fun i_refusesWhatIsNotOnTheList() {
         js("window.__x='';const d=window.__jarvis.done;window.__jarvis.done=(i,ok,v)=>i===99999?void(window.__x=ok+' '+v):d(i,ok,v);JarvisNative.call(99999,'exec',JSON.stringify({cmd:'id'}))"); until("a refusal") { js("window.__x").contains("false Not allowed: exec") }
