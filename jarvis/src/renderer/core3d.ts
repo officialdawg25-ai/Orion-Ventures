@@ -1,3 +1,4 @@
+import { phone } from "./device";
 // The core is an instrument, not an ornament: the outer ring is processor load, the next is memory,
 // the middle responds to the microphone and the assistant's voice, and its colour is the assistant's state.
 import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PerspectiveCamera, Points, RingGeometry, Scene, ShaderMaterial, WebGLRenderer } from "three";
@@ -21,7 +22,7 @@ export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (()
     fragmentShader: "uniform vec3 c; varying float f; void main(){ float d=length(gl_PointCoord-.5); if(d>.5) discard; gl_FragColor=vec4(c,(.12+.72*f)*smoothstep(.5,.1,d)); }" });
   const orb = new Points(new IcosahedronGeometry(1, 22), orbMat); all.add(orb);
   const col = new Color(TONE.idle), goal = new Color(); let level = 0, c = 0, m = 0, last = 0, raf = 0, lc = -1, lm = -1;
-  const size = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, dpr = Math.min(2, devicePixelRatio); gl.setPixelRatio(dpr); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); orbMat.uniforms.px.value = dpr * Math.min(w, h) / 420; };
+  const size = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, dpr = Math.min(phone ? 1.5 : 2, devicePixelRatio); gl.setPixelRatio(dpr); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); orbMat.uniforms.px.value = dpr * Math.min(w, h) / 420; };
   const ro = new ResizeObserver(size); ro.observe(canvas); size();
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const arc = (x: Mesh, a: number, b: number, v: number) => { x.geometry.dispose(); x.geometry = new RingGeometry(a, b, Math.max(2, Math.round(v * 128)), 1, Math.PI / 2 - v * Math.PI * 2, Math.max(0.001, v * Math.PI * 2)); };

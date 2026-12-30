@@ -13,7 +13,7 @@ export class Camera {
   }
   async start(c: Settings["camera"]) {
     this.stop(); clearTimeout(this.idle); const id = ++this.seq;
-    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(c.deviceId ? { deviceId: { ideal: c.deviceId } } : phone ? { facingMode: "user" } : {}), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: Math.max(30, c.maxFps) } } });
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(c.deviceId ? { deviceId: { ideal: c.deviceId } } : phone ? { facingMode: "user" } : {}), width: { ideal: phone ? 640 : 1280 }, height: { ideal: phone ? 480 : 720 }, frameRate: { ideal: Math.max(30, c.maxFps) } } });
     if (id !== this.seq) { s.getTracks().forEach((t) => t.stop()); return; }
     this.stream = s; const track = s.getVideoTracks()[0];
     track.onended = () => { this.stop(); this.ended("The camera was disconnected"); };

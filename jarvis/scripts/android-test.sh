@@ -14,7 +14,7 @@ for i in $(seq 1 180); do
   kill -0 $emu 2>/dev/null || { echo "The emulator stopped:"; tail -40 "$out/emulator.log"; exit 1; }
   [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ] && break; [ "$i" = 180 ] && { tail -40 "$out/emulator.log"; exit 1; }; sleep 2
 done; echo "Android is up."
-adb shell settings put global window_animation_scale 0; adb shell input keyevent 82; adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+adb shell settings put global window_animation_scale 0; adb shell wm size 720x1600; adb shell wm density 320; adb shell input keyevent 82; adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 apk=android/app/build/outputs/apk
 adb install -r -g "$apk/debug/app-debug.apk"; adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"; adb logcat -c
 stuck() {

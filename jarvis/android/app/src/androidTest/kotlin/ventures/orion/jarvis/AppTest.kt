@@ -35,11 +35,13 @@ class AppTest {
     private val again = InstrumentationRegistry.getArguments().getString("again") != null
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private lateinit var app: ActivityScenario<MainActivity>
+    private lateinit var activity: MainActivity
 
     @Before fun open() {
         for (p in listOf("CAMERA", "RECORD_AUDIO")) ins.uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.$p")
         sh("appops set ${ctx.packageName} WRITE_SETTINGS allow")
         app = ActivityScenario.launch(MainActivity::class.java)
+        app.onActivity { activity = it }
         until("the interface", 90) { js("!!document.querySelector('.boot,.hud')") == "true" }
         js("window.__say=[];window.__ex=[];window.jarvis.on(p=>{if(p.ch==='turn'&&p.v.role==='assistant')__say.push(p.v.text);if(p.ch==='turn'&&p.v.role==='user')__say.push('HEARD '+p.v.text);if(p.ch==='exec')__ex.push(p.v.tool+':'+p.v.status)});window.jarvis.saveSettings({onboarded:true,voice:{...{allowed:true,listenOnStart:false,honorific:''}}});1")
         until("the command centre", 120) { js("!!document.querySelector('.hud')") == "true" }
@@ -51,7 +53,8 @@ class AppTest {
     private fun find(v: ViewGroup): WebView? { for (i in 0 until v.childCount) { val c = v.getChildAt(i); if (c is WebView) return c; if (c is ViewGroup) find(c)?.let { return it } }; return null }
     private fun js(code: String): String {
         var r = "null"; val l = CountDownLatch(1)
-        app.onActivity { a -> find(a.window.decorView as ViewGroup)!!.evaluateJavascript(code) { r = it; l.countDown() } }
+        // Not through ActivityScenario: it waits for a still screen, and this one shows live video.
+        activity.runOnUiThread { find(activity.window.decorView as ViewGroup)!!.evaluateJavascript(code) { r = it; l.countDown() } }
         assertTrue("page did not answer", l.await(20, TimeUnit.SECONDS)); return r
     }
     private fun until(what: String, seconds: Int = 20, f: () -> Boolean) { val end = SystemClock.elapsedRealtime() + seconds * 1000L; while (!f()) { if (SystemClock.elapsedRealtime() > end) { shot("failed"); throw AssertionError("Timed out waiting for $what. Page: ${try { js("document.body.innerText.slice(0,900)+JSON.stringify([window.__say,window.__ex])") } catch (_: Throwable) { "away" }}") }; Thread.sleep(150) } }
