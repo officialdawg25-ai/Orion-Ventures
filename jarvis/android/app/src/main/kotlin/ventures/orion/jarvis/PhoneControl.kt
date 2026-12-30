@@ -11,19 +11,21 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Debug
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.net.toUri
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 /** Everything JARVIS can do to the phone. Reads come from Android itself, never from what was last asked for. */
 class PhoneControl(private val c: Context, private val open: (Intent) -> Unit) {
@@ -70,6 +72,17 @@ class PhoneControl(private val c: Context, private val open: (Intent) -> Unit) {
     fun alarm(hour: Int, minute: Int) = needs(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute).putExtra(AlarmClock.EXTRA_MESSAGE, "JARVIS").putExtra(AlarmClock.EXTRA_SKIP_UI, true), "this phone has no clock app that takes alarms")
     fun settings(page: String) = needs(Intent(checkNotNull(PAGES[page]) { "Unknown settings page" }), "this phone has no page for that setting")
 
+    private var memory = 0L
+    private var memoryAt = -60_000L
+    /** Counting memory page by page is slow work for the phone, so once a minute is enough. */
+    private fun ownMemory(): Long { val t = SystemClock.elapsedRealtime(); if (t - memoryAt >= 60_000) { memoryAt = t; memory = Debug.getPss() / 1024 }; return memory }
+    /** Android's own judgement of how hot the phone is, 0 to 6. Before Android 10 only the battery's temperature is known. */
+    private fun heat(): Int {
+        if (Build.VERSION.SDK_INT >= 29) return c.getSystemService(PowerManager::class.java).currentThermalStatus
+        val t = (c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10
+        return if (t >= 46) 3 else if (t >= 42) 2 else 0
+    }
+
     fun stats(): JSONObject {
         val gb = 1024.0 * 1024 * 1024; fun r(x: Double) = (x * 10).roundToInt() / 10.0
         val mem = ActivityManager.MemoryInfo().also { c.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
@@ -85,7 +98,8 @@ class PhoneControl(private val c: Context, private val open: (Intent) -> Unit) {
             "network" to o("connected" to (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true), "interfaces" to JSONArray(listOfNotNull(kind))),
             "uptimeH" to r(SystemClock.elapsedRealtime() / 3.6e6),
             "power" to o("battery" to if (level < 0) null else o("percent" to level * 100 / scale, "charging" to (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)), "tempC" to if (temp > 0) temp / 10.0 else null),
-            "selfMemMB" to Debug.getPss() / 1024, "selfCpuPct" to 0,
+            "selfMemMB" to ownMemory(), "selfCpuPct" to 0,
+            "care" to o("heat" to heat(), "saver" to c.getSystemService(PowerManager::class.java).isPowerSaveMode, "battery" to if (level < 0) null else level * 100 / scale, "charging" to ((b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)),
         )
     }
     private companion object {

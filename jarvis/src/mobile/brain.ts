@@ -13,7 +13,7 @@ import { buildPhoneTools, unavailable } from "./tools";
 
 /** Speech recognition, wherever it runs. */
 export interface Speech { audio?(s: Float32Array): void; listen(ms: number): void; speaking(on: boolean): void; reset(): void; configure?(v: Settings["voice"]): void }
-export type SpeechEvent = { t: "ready"; ms: number } | { t: "error"; message: string } | { t: "wake" } | { t: "vad"; active: boolean } | { t: "listening"; on: boolean } | { t: "text"; text: string };
+export type SpeechEvent = { t: "loading" } | { t: "ready"; ms: number } | { t: "error"; message: string } | { t: "wake" } | { t: "vad"; active: boolean } | { t: "listening"; on: boolean } | { t: "text"; text: string };
 export type Parts = {
   device: Device; phone: Phone; version: string; store: Pick<Storage, "getItem" | "setItem">; speech: (on: (e: SpeechEvent) => void, voice: Settings["voice"]) => Speech;
   checks: (sp: SpeechState) => Promise<SelfTest>[]; hide?: () => void; sensors?: (on: boolean) => void;
@@ -36,7 +36,7 @@ export function createBridge(p: Parts): Bridge {
   let ai: Ai | null = null, assistant: Assistant;
   const engine: ActionEngine = new ActionEngine(tools, { audit: (e) => void audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); } });
   const speech = p.speech((e) => {
-    if (e.t === "ready") state({ ready: true, error: null, loadMs: e.ms }); else if (e.t === "error") state({ error: e.message }); else if (e.t === "vad") state({ vad: e.active }); else if (e.t === "listening") state({ listening: e.on });
+    if (e.t === "loading") state({ ready: false, listening: false, vad: false }); else if (e.t === "ready") state({ ready: true, error: null, loadMs: e.ms }); else if (e.t === "error") state({ error: e.message }); else if (e.t === "vad") state({ vad: e.active }); else if (e.t === "listening") state({ listening: e.on });
     else if (away) return; else if (e.t === "wake") assistant.wake(); else void assistant.hear(e.text);
   }, settings.voice);
   assistant = new Assistant({
@@ -65,7 +65,7 @@ export function createBridge(p: Parts): Bridge {
     run: (t, a, s) => assistant.run(t, a, s === "gesture" ? "gesture" : "ui"), hear: (t) => assistant.hear(t, "ui"), approve: async (v) => assistant.approve(v), reject: async () => assistant.reject(),
     audit: async () => ({ verify: await audit.verify(), entries: audit.recent(120) }), hide: async () => p.hide?.(), desktopPointer: async () => false, pickFolder: async () => null, appIcons: async () => (await p.device.native?.apps()) ?? [],
     audio(s) { if (away) return; if (settings.clap.enabled && clap.push(s) && !talking) push({ ch: "clap", v: null }); speech.audio?.(s); },
-    speaking(on) { talking = on; speech.speaking(on); }, uiDone: (id, say) => waits.get(id)?.(say), pointer: () => {}, overlay: () => {}, sensors: (s) => { p.sensors?.(s.camera || s.mic); if (!s.mic) speech.reset(); },
+    speaking(on) { talking = on; speech.speaking(on); }, uiDone: (id, say) => waits.get(id)?.(say), pointer: () => {}, overlay: () => {}, sensors: (s) => { p.sensors?.((s.camera || s.mic) && s.awake !== false); if (!s.mic) speech.reset(); },
     on: (f) => { subs.add(f); return () => { subs.delete(f); }; },
   };
 }

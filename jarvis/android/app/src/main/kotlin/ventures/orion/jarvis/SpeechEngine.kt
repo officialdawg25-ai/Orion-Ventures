@@ -117,6 +117,12 @@ class SpeechEngine(private val context: Context, private val appNames: () -> Lis
         speakingSince = -1
     }
 
+    /** Gives back a few hundred megabytes. The engine can't be used afterwards. */
+    fun close() {
+        ks?.release(); kws?.release(); vad?.release(); asr?.release()
+        ks = null; kws = null; vad = null; asr = null
+    }
+
     fun reset() {
         vad?.reset(); armedUntil = -1; wakeAt = NEVER; rest = FloatArray(0)
         if (armed) { armed = false; out(Listening(false)) }

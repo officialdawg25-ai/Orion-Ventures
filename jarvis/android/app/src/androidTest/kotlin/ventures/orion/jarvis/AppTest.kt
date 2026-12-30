@@ -150,6 +150,19 @@ class AppTest {
     }
     @Test fun l_speaks() { val r = arrayOfNulls<String>(1); val s = Speaker(ctx) { _, on -> r[0] = on.toString() }; val n = s.voices().size; note("voices: $n"); assumeTrue("no voice on this system image", n > 0); s.say(7, "At your service.", 1f, ""); until("speech to start") { r[0] == "true" }; until("speech to end") { r[0] == "false" }; s.close() }
     private fun recording() = audio.activeRecordingConfigurations.map { "${it.clientAudioSessionId}/${it.clientAudioSource}" }.toSet()
+    /** Android is told to act hot, or to save battery. JARVIS has to do less, and stop the camera when it gets serious. */
+    @Test fun n_goesEasyOnAHotOrEmptyPhone() {
+        fun camera() = js("document.querySelector('.sensor').innerText"); fun fps() = Regex("(\\d+) frames a second").find(js("document.body.innerText"))?.groupValues?.get(1)?.toInt()
+        js("window.jarvis.saveSettings({camera:{allowed:true}}).then(()=>[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click());1"); until("the camera", 60) { camera() == "\"Camera on\"" }
+        try {
+            sh("cmd thermalservice override-status 2"); Thread.sleep(6000); assertEquals("\"Camera on\"", camera())
+            sh("cmd thermalservice override-status 3"); until("the camera to stop because of the heat", 15) { camera() == "\"Camera off\"" }; note("care: camera stopped when hot; ${js("document.querySelector('.caption')?.innerText")}")
+            assertFalse("the screen may switch off", awake()); assertTrue(ask("turn on the camera").contains("too hot"))
+        } finally { sh("cmd thermalservice reset") }
+        until("the camera to be allowed again", 20) { ask("turn on the camera").let { "Camera on" in it || "already" in it } || camera() == "\"Camera on\"" }; until("the screen to stay on") { awake() }
+        js("window.jarvis.saveSettings({camera:{allowed:true},care:{restMin:0.1}})"); until("the camera to rest", 25) { camera() == "\"Camera off\"" }; assertFalse("the screen may switch off", awake()); note("care: rested when unused"); js("window.jarvis.saveSettings({care:{restMin:5}})")
+    }
+    private fun awake(): Boolean { var r = false; val l = CountDownLatch(1); activity.runOnUiThread { r = activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0; l.countDown() }; l.await(5, TimeUnit.SECONDS); return r }
     @Test fun m_stopsWhenPutAway() {
         val others = recording() // the phone's own "Hey Google" listener, for example
         js("[...document.querySelectorAll('.sensor')][1].click()"); until("the microphone", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }

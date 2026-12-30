@@ -1,4 +1,5 @@
 import { phone } from "./device";
+import { live } from "./store";
 // The core is an instrument, not an ornament: the outer ring is processor load, the next is memory,
 // the middle responds to the microphone and the assistant's voice, and its colour is the assistant's state.
 import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PerspectiveCamera, Points, RingGeometry, Scene, ShaderMaterial, WebGLRenderer } from "three";
@@ -27,7 +28,7 @@ export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (()
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const arc = (x: Mesh, a: number, b: number, v: number) => { x.geometry.dispose(); x.geometry = new RingGeometry(a, b, Math.max(2, Math.round(v * 128)), 1, Math.PI / 2 - v * Math.PI * 2, Math.max(0.001, v * Math.PI * 2)); };
   const draw = (t: number) => {
-    raf = requestAnimationFrame(draw); if (t - last < 30) return; const i = read(); if (i.paused) return; const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    raf = requestAnimationFrame(draw); if (t - last < (live.calm ? 95 : 30)) return; const i = read(); if (i.paused) return; const dt = Math.min(0.1, (t - last) / 1000); last = t;
     // The operating system gives no loudness for its own voice, so speech is shown as a steady state, not as a fake waveform.
     level += ((i.speaking ? 0.16 : i.level) - level) * 0.35; c += (i.cpu - c) * 0.12; m += (i.mem - m) * 0.12;
     goal.set(i.tone); col.lerp(goal, 0.12); for (const x of mats) x.color.copy(col); orbMat.uniforms.c.value.copy(col); orbMat.uniforms.l.value = level; if (!still) { orbMat.uniforms.t.value += dt * (1 + level * 3); orb.rotation.y += dt * 0.12; mid.rotation.z -= dt * 0.05; outer.rotation.z += dt * 0.012; }

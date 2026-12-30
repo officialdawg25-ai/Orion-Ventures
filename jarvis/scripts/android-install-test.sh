@@ -6,7 +6,7 @@ device=""; img="system-images;android-$2;google_apis;x86_64"
 source "$(dirname "$0")/android-emulator.sh"
 echo "Android API $2"
 say() { echo "$*" | tee -a "$out/result.txt"; }
-app=ventures.orion.jarvis
+app=ventures.orion.jarvis; adb shell settings put global hide_error_dialogs 1 || true
 installed() { adb shell pm path $app | grep -q package:; }
 # Android may still be busy right after starting.
 for i in $(seq 1 30); do timeout 20 adb shell pm path android > /dev/null 2>&1 && break; sleep 2; done; sleep 10
@@ -17,7 +17,13 @@ start() {
     timeout 30 adb logcat -d -s Jarvis > "$out/$1.txt"; grep -q "FATAL" <(timeout 30 adb logcat -d | grep -A12 "FATAL EXCEPTION" | tee "$out/crash.txt") && { cat "$out/crash.txt"; exit 1; }
     v=$(sed -n 's/.*Web view \([0-9]*\).*/\1/p' "$out/$1.txt" | tail -1)
     if [ -n "$v" ] && [ "$v" -lt 111 ]; then
-      sleep 3; timeout 60 adb exec-out screencap -p > "$out/$1.png"; timeout 60 adb shell uiautomator dump /sdcard/w.xml > /dev/null; timeout 30 adb shell cat /sdcard/w.xml | grep -q "JARVIS needs a newer" || { echo "No explanation on the screen"; exit 1; }; timeout 30 adb shell cat /sdcard/w.xml | grep -qi "Open the Play Store" || { echo "No update button"; exit 1; }
+      # A slow test phone can cover the screen with a message of its own ("System UI isn't responding"), so look more than once.
+      ok=""; for k in 1 2 3 4 5 6 7 8; do
+        sleep 3; timeout 60 adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1 || true; timeout 30 adb shell cat /sdcard/w.xml > "$out/$1.xml" || true
+        grep -q "JARVIS needs a newer" "$out/$1.xml" && grep -qi "Open the Play Store" "$out/$1.xml" && { ok=1; break; }
+      done; timeout 60 adb exec-out screencap -p > "$out/$1.png" || true
+      timeout 30 adb logcat -d | grep "ANR in $app" && exit 1
+      [ -n "$ok" ] || { echo "The explanation or its button is missing. On the screen:"; grep -o 'text="[^"]\+"' "$out/$1.xml" | head; timeout 30 adb shell dumpsys window | grep mCurrentFocus; exit 1; }
       say "$1: web view $v is too old, and the screen says how to update it"; return
     fi
     if grep -q "Speech is ready" "$out/$1.txt"; then sleep 5; timeout 60 adb exec-out screencap -p > "$out/$1.png"; say "$1: web view $v, $(grep -o 'Speech is ready.*' "$out/$1.txt" | tail -1)"; return; fi

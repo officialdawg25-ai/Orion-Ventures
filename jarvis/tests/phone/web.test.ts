@@ -22,6 +22,10 @@ async function open(o: { perms?: string[]; device?: string; settings?: object } 
 const ready = { onboarded: true, camera: { allowed: true }, voice: { allowed: true, honorific: "" } }, hud = (p: Page) => p.locator(".hud").waitFor({ timeout: 25000 });
 const overflow = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud button, .hud input, .holo button, .modal button, .modal select, .panel")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest("nav") && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => e.textContent || e.className));
 
+it("rests when nobody uses it, and starts again when asked", async () => {
+  const { c, p } = await open({ settings: { ...ready, care: { restMin: 0.15 }, gestures: { requireEngage: true } } }); await hud(p); await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (x) => { const s = await g(x); s.getVideoTracks().forEach((t) => (t.enabled = false)); return s; }; }); // a camera that sees nobody
+  const cam = p.locator("button.sensor", { hasText: "Camera" }); await cam.click(); await expect.poll(() => cam.innerText(), { timeout: 20000 }).toBe("Camera on"); await expect.poll(() => cam.innerText(), { timeout: 25000 }).toBe("Camera off"); await cam.click(); await expect.poll(() => cam.innerText(), { timeout: 20000 }).toBe("Camera on"); await c.close();
+}, 90000);
 describe("first visit on a phone", () => {
   it("checks itself, asks before using anything, and fits the screen", async () => {
     const { c, p, errors } = await open(); await p.getByText("Orion Ventures, version").waitFor(); await sleep(900); await p.screenshot({ path: `${shots}/1-start.png` }); await hud(p); await p.getByRole("dialog", { name: "Set up" }).waitFor(); await p.screenshot({ path: `${shots}/2-setup.png` });

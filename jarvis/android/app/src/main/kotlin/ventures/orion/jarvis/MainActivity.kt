@@ -3,6 +3,7 @@ package ventures.orion.jarvis
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -36,6 +38,7 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebViewCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -111,13 +114,24 @@ class MainActivity : ComponentActivity() {
      */
     override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime(); if (asking == null && !isInMultiWindowMode) away(true) }
     override fun onResume() { super.onResume(); away(false) }
-    override fun onStop() { super.onStop(); away(true); if (::web.isInitialized) web.onPause() }
-    override fun onStart() { super.onStart(); if (::web.isInitialized) web.onResume() }
+    override fun onStop() { super.onStop(); speechWait.postDelayed(freeSpeech, 45_000); away(true); if (::web.isInitialized) web.onPause() }
+    override fun onStart() { super.onStart(); speechWait.removeCallbacks(freeSpeech); if (freed) { freed = false; startSpeech(wake) }; if (::web.isInitialized) web.onResume() }
+    /** Another app is in front. The speech models are given back, sooner when Android asks for memory, and loaded again on return. */
+    private val speechWait = Handler(Looper.getMainLooper())
+    private var freed = false
+    @Volatile private var wake = 0.5f
+    private val freeSpeech = Runnable {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || freed || !loaded) return@Runnable
+        freed = true; loaded = false
+        speech.post { engine?.close(); engine = null; Log.i(TAG, "Speech memory was given back"); event(JSONObject().put("t", "loading")) }
+    }
+    @Volatile private var loaded = false
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) { speechWait.removeCallbacks(freeSpeech); freeSpeech.run() } }
     private fun away(on: Boolean) { if (!::web.isInitialized) return; if (on) speaker.hush(); run("window.__jarvis&&window.__jarvis.away($on)") }
     override fun onDestroy() {
         super.onDestroy()
         if (::web.isInitialized) { web.destroy(); phone.close(); speaker.close() }
-        speechThread.quitSafely(); work.shutdown(); net.shutdown()
+        speechWait.removeCallbacks(freeSpeech); speech.post { engine?.close(); engine = null }; speechThread.quitSafely(); work.shutdown(); net.shutdown()
     }
 
     // ---- the page
@@ -188,13 +202,14 @@ class MainActivity : ComponentActivity() {
 
     // ---- speech
     private fun startSpeech(wake: Float) {
+        this.wake = wake
         speech.post {
             guarded {
                 val t = SystemClock.elapsedRealtime()
                 val e = engine ?: SpeechEngine(applicationContext, { phone.apps().let { a -> List(a.length()) { a.getJSONObject(it).getString("name") } } }) { x ->
                     event(when (x) { is SpeechEngine.Wake -> JSONObject().put("t", "wake"); is SpeechEngine.Active -> JSONObject().put("t", "vad").put("active", x.on); is SpeechEngine.Listening -> JSONObject().put("t", "listening").put("on", x.on); is SpeechEngine.Text -> JSONObject().put("t", "text").put("text", x.text) })
                 }
-                e.start(wake); engine = e
+                e.start(wake); engine = e; loaded = true
                 val ms = SystemClock.elapsedRealtime() - t
                 Log.i(TAG, "Speech is ready after $ms ms")
                 event(JSONObject().put("t", "ready").put("ms", ms))

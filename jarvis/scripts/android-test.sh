@@ -23,3 +23,4 @@ grep -q "^OK (" "$out/tests.txt" || { adb logcat -d | grep -E "AndroidRuntime|ch
 adb uninstall ventures.orion.jarvis > /dev/null; adb install "$1"; adb logcat -c; adb shell am start -W -n ventures.orion.jarvis/.MainActivity
 timeout 120 bash -c 'until adb logcat -d -s Jarvis | grep -q "Speech is ready"; do sleep 2; done'; sleep 4
 adb exec-out screencap -p > "$out/release-first-start.png"; adb logcat -d -s Jarvis; adb logcat -d | grep -E "FATAL EXCEPTION" && exit 1; echo "Release build starts and its speech self-test passes."
+bash scripts/android-care-test.sh "$out"

@@ -13,7 +13,7 @@ export type KeyName = "github" | "home";
 export type Update = { version: string; url: string };
 export type SpeechState = { ready: boolean; error: string | null; listening: boolean; vad: boolean; loadMs: number | null };
 export type Overlay = { cursor: PointerState | null; approval: Execution | null; hold: number; cam: boolean; mic: boolean; desktop: boolean; engaged: boolean; caption: string; phase: Phase };
-export type SensorState = { camera: boolean; mic: boolean };
+export type SensorState = { camera: boolean; mic: boolean; awake?: boolean };
 /** Main -> interface */
 export type Push =
   | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
