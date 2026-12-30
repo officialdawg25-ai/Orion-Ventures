@@ -5,5 +5,7 @@
   "workers_dev": true,
   "preview_urls": true,
   "keep_vars": true,
+  // Cloudflare's own Build command field is empty, so wrangler builds the site before it uploads ./dist.
+  "build": { "command": "npm run build" },
   "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
 }
