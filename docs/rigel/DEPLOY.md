@@ -16,7 +16,10 @@ Orion-Ventures → Settings → Secrets and variables → Actions.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | secret | phone calls | Twilio console; buy a voice-capable number |
 | `RIGEL_GITHUB_TOKEN` | secret | build status, issues | GitHub fine-grained token on the company repositories: Checks and Contents read, Issues read and write |
 | `VAPID_SUBJECT` | variable | notifications | `mailto:` address that push services may contact |
-| `ORION_STATUS_NOCTRA_URL` / `_TOKEN`, `ORION_STATUS_PULSE_URL` / `_TOKEN` | variable / secret | company figures | see INTEGRATIONS.md |
+| `ORION_STATUS_<CODE>_URL` / `_TOKEN` | variable / secret | company figures and sales | see INTEGRATIONS.md |
+| `RIGEL_LOGS_TOKEN` | secret | error logs | see INTEGRATIONS.md |
+| `RESEND_API_KEY`, `RIGEL_EMAIL_FROM` | secret / variable | email | see INTEGRATIONS.md |
+| `RIGEL_CALENDAR_ICS_URL` | secret | calendar | see INTEGRATIONS.md |
 
 ## 2. Deploy
 Actions → **Deploy Rigel** → Run workflow. Run it once with *dry run* ticked, read the migration list, then run it unticked.
@@ -40,3 +43,5 @@ six times a day (adjustable), at most one call per five-minute cycle, and holds 
 
 ## Turning it off
 `select cron.unschedule('orion-core-cycle');` stops all automatic work and calls.
+
+Android app: see ANDROID.md.

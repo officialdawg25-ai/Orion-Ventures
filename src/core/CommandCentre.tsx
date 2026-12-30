@@ -6,7 +6,7 @@ import {
 } from "../lib/core";
 import { useVoice } from "./voice";
 import { AgentCommand, CoreSettingsView, MemoryView, ReportsView, SituationView } from "./CoreViews";
-import { ExecutableActions, Integrations, PhoneAndAlerts } from "./RigelViews";
+import { ExecutableActions, Integrations, MailAndCalendar, PhoneAndAlerts } from "./RigelViews";
 import "./core.css";
 
 export type CoreView = "intelligence" | "situation" | "agents" | "reports" | "memory" | "settings";
@@ -108,7 +108,7 @@ export default function CommandCentre({ portfolioId, userId, role }: { portfolio
       {view === "agents" && <><AgentCommand ctx={ctx} /><ExecutableActions ctx={ctx} /></>}
       {view === "reports" && <ReportsView ctx={ctx} />}
       {view === "memory" && <MemoryView ctx={ctx} />}
-      {view === "settings" && <><CoreSettingsView ctx={ctx} /><PhoneAndAlerts ctx={ctx} /></>}
+      {view === "settings" && <><CoreSettingsView ctx={ctx} /><PhoneAndAlerts ctx={ctx} /><MailAndCalendar ctx={ctx} /></>}
       {toast && <div className={`cc-toast ${toast.kind}`} role="status">{toast.message}</div>}
     </div>
   );

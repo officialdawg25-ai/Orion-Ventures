@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   callMe, createIssue, enablePush, getCapabilities, getContact, listCalls, listDeployments, listExecutableActions, listExecutions,
+  discardDraft, draftEmail, getEmailAlerts, listCalendar, listEmails, sendDraft, setEmailAlerts, type CalendarEvent, type Email,
   listReports, pushSupported, refreshIntegrations, removeContact, saveContact,
   type ActionRow, type Capabilities, type Contact, type CoreCall, type Deployment, type Execution, type Report,
 } from "../lib/rigel";
@@ -145,6 +146,81 @@ export function ExecutableActions({ ctx }: { ctx: CoreCtx }) {
         })}
         {!actions.length && <li className="cc-muted">Nothing is approved and waiting.</li>}
       </ul>
+    </section>
+  );
+}
+
+export function MailAndCalendar({ ctx }: { ctx: CoreCtx }) {
+  const [emails, setEmails] = useState<Email[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [alerts, setAlerts] = useState(false);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const [to, setTo] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [m, c, a, k] = await Promise.all([
+      listEmails(ctx.portfolioId).catch(() => []), listCalendar(ctx.portfolioId).catch(() => []),
+      getEmailAlerts(ctx.portfolioId).catch(() => false), getCapabilities(ctx.portfolioId),
+    ]);
+    setEmails(m); setEvents(c); setAlerts(a); setCaps(k);
+  }, [ctx.portfolioId]);
+  useEffect(() => { void load(); }, [load]);
+
+  const draft = async (e: FormEvent) => {
+    e.preventDefault();
+    try { await draftEmail(ctx.portfolioId, to.trim(), subject, body); setTo(""); setSubject(""); setBody(""); await load(); ctx.notify("Draft saved. Nothing is sent until you press Send."); }
+    catch (err) { ctx.notify(problem(err), "error"); }
+  };
+
+  return (
+    <section className="cc-panel cc-form cc-settings">
+      <h3>Email and calendar</h3>
+      {caps && !caps.email && <p className="cc-warn cc-small">Email is not connected yet: the server needs RESEND_API_KEY and RIGEL_EMAIL_FROM.</p>}
+      <label className="cc-small"><input type="checkbox" checked={alerts} onChange={async (e) => {
+        try { await setEmailAlerts(ctx.portfolioId, e.target.checked); setAlerts(e.target.checked); } catch (err) { ctx.notify(problem(err), "error"); }
+      }} /> Email me alerts, approvals and briefings</label>
+      <h4>Your calendar</h4>
+      {caps && !caps.calendar ? <p className="cc-muted cc-small">No calendar connected.</p> : (
+        <ul className="cc-list">
+          {events.map((ev) => <li key={`${ev.starts_at}${ev.title}`}>{ev.title} <span className="cc-muted cc-small">{ev.all_day ? `${ev.starts_at.slice(0, 10)}, all day` : when(ev.starts_at)}</span></li>)}
+          {!events.length && <li className="cc-muted">Nothing in the next week.</li>}
+        </ul>
+      )}
+      {ctx.isAdmin && (
+        <>
+          <h4>Write an email</h4>
+          <form className="cc-form" onSubmit={draft}>
+            <label>To<input type="email" value={to} onChange={(e) => setTo(e.target.value)} required /></label>
+            <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} required /></label>
+            <label>Message<textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} required /></label>
+            <button className="cc-ghost" type="submit">Save draft</button>
+          </form>
+          <ul className="cc-list">
+            {emails.map((m) => (
+              <li key={m.id}>
+                <strong>{m.subject}</strong> to {m.to_address} <span className="cc-tag">{m.status}</span>
+                <details><summary>Read it</summary><p style={{ whiteSpace: "pre-wrap" }}>{m.body}</p></details>
+                {m.error ? <p className="cc-warn cc-small">{m.error}</p> : null}
+                {(m.status === "draft" || m.status === "failed") && (
+                  <div className="cc-row">
+                    <button type="button" className="cc-primary" disabled={busy === m.id} onClick={async () => {
+                      setBusy(m.id);
+                      const r = await sendDraft(ctx.portfolioId, m.id);
+                      setBusy(null);
+                      ctx.notify(r.ok ? `Sent to ${m.to_address}.` : `Not sent: ${r.error}`, r.ok ? "ok" : "error");
+                      await load();
+                    }}>Send to {m.to_address}</button>
+                    <button type="button" className="cc-link cc-danger" onClick={async () => { await discardDraft(ctx.portfolioId, m.id); await load(); }}>Discard</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

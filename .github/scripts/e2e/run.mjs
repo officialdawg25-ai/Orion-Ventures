@@ -25,6 +25,11 @@ const token = (sub) => jwt({ role: "authenticated", sub, aud: "authenticated" })
 
 // ---- Supabase-shaped gateway: /auth/v1/user and /rest/v1/* in front of PostgREST.
 const gateway = http.createServer((req, res) => {
+  // The server looking up a member's sign-in address.
+  if (req.url.startsWith("/auth/v1/admin/users/")) {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ id: req.url.split("/").pop(), email: "founder@example.test" }));
+  }
   if (req.url.startsWith("/auth/v1/user")) {
     const [h, p, sig] = (req.headers.authorization ?? "").replace("Bearer ", "").split(".");
     const good = sig && createHmac("sha256", SECRET).update(`${h}.${p}`).digest("base64url") === sig;
@@ -54,7 +59,7 @@ const provider = http.createServer((req, res) => {
 });
 
 // ---- Stand-ins for Twilio, GitHub and a subsidiary's status endpoint.
-const outside = { calls: [], issues: [], runs: "failure", issuesReported: [{ key: "queue", severity: "warning", title: "Enquiry queue is growing", detail: "Test issue." }] };
+const outside = { calls: [], issues: [], mails: [], logs: 0, runs: "failure", issuesReported: [{ key: "queue", severity: "warning", title: "Enquiry queue is growing", detail: "Test issue." }] };
 const services = http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
@@ -70,9 +75,20 @@ const services = http.createServer((req, res) => {
       outside.issues.push({ url: req.url, ...JSON.parse(body) });
       return json(201, { html_url: `https://github.test/issues/${outside.issues.length}` });
     }
+    if (req.url === "/emails") {
+      outside.mails.push({ key: req.headers["idempotency-key"], auth: req.headers.authorization, ...JSON.parse(body) });
+      return json(200, { id: `mail-${outside.mails.length}` });
+    }
+    if (req.url.includes("/analytics/endpoints/logs?")) return json(200, { result: outside.logs ? [{ path: "/functions/v1/pay?user=secret", errors: outside.logs }] : [] });
+    if (req.url === "/calendar.ics") {
+      const stamp = (ms) => new Date(Date.now() + ms).toISOString().replace(/[-:]|\.\d+/g, "");
+      res.writeHead(200, { "content-type": "text/calendar" });
+      return res.end(["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:board@e2e", `DTSTART:${stamp(7_200_000)}`, `DTEND:${stamp(10_800_000)}`, "SUMMARY:Investor <call>", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:standup@e2e", "DTSTART:20200101T060000Z", "DTEND:20200101T061500Z", "RRULE:FREQ=DAILY", "SUMMARY:Daily standup", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n"));
+    }
     if (req.url === "/orion-status") {
       if (req.headers.authorization !== "Bearer status-token") return json(401, {});
-      return json(200, { generated_at: new Date().toISOString(), metrics: [{ key: "open_enquiries", label: "Open enquiries", value: 3, unit: "" }, { key: "bad", label: "Bad", value: "nine" }], issues: outside.issuesReported });
+      return json(200, { generated_at: new Date().toISOString(), metrics: [{ key: "sales_30d", label: "Sales, 30 days", value: 1250, unit: "ZAR" }, { key: "open_enquiries", label: "Open enquiries", value: 3, unit: "" }, { key: "bad", label: "Bad", value: "nine" }], issues: outside.issuesReported });
     }
     json(404, {});
   });
@@ -82,6 +98,8 @@ const OUTSIDE = "http://127.0.0.1:54324";
 const integrations = {
   TWILIO_ACCOUNT_SID: "AC_e2e", TWILIO_AUTH_TOKEN: "twilio-e2e-token", TWILIO_FROM_NUMBER: "+15005550006", TWILIO_API_BASE: OUTSIDE, RIGEL_PHONE_URL: PHONE,
   GITHUB_TOKEN: "github-e2e", GITHUB_API_BASE: OUTSIDE, ORION_STATUS_NOCTRA_URL: `${OUTSIDE}/orion-status`, ORION_STATUS_NOCTRA_TOKEN: "status-token", RIGEL_ALLOW_INSECURE_STATUS_URLS: "true",
+  RESEND_API_KEY: "resend-e2e", RIGEL_EMAIL_FROM: "rigel@example.test", RESEND_API_BASE: OUTSIDE,
+  SUPABASE_LOGS_TOKEN: "logs-e2e", SUPABASE_API_BASE: OUTSIDE, ORION_LOG_VYBE_REF: "abcdefghijklmnopqrst", RIGEL_CALENDAR_ICS_URL: `${OUTSIDE}/calendar.ics`,
 };
 
 /** A webhook exactly as Twilio signs it. */
@@ -280,7 +298,7 @@ async function main() {
   const refresh = await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
   check(refresh.body.deployments?.checked >= 7 && refresh.body.reports?.checked === 1, "build states and a subsidiary report are fetched", refresh.body);
   const report = (await rest(FOUNDER, "core_subsidiary_reports?select=metrics")).body?.[0];
-  check(report?.metrics.length === 1 && report.metrics[0].value === 3, "only well-formed metrics are stored", report);
+  check(report?.metrics.length === 2 && report.metrics[1].value === 3, "only well-formed metrics are stored", report);
   const open = () => rest(FOUNDER, "core_alerts?status=eq.open&select=dedup_key").then((r) => r.body.map((a) => a.dedup_key));
   const raised = await open();
   check(raised.includes("deploy:noctra") && raised.includes("report:noctra:queue"), "a failing build and a reported issue raise alerts", raised);
@@ -288,6 +306,41 @@ async function main() {
   await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
   const after = await open();
   check(!after.includes("deploy:noctra") && !after.includes("report:noctra:queue"), "they resolve themselves once fixed", after);
+
+  // ---- logs
+  const logAlert = () => rest(FOUNDER, "core_alerts?dedup_key=eq.logs:vybe&select=status,severity,what_happened").then((r) => r.body[0]);
+  outside.logs = 60;
+  await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
+  const bad = await logAlert();
+  check(bad?.status === "open" && bad.severity === "critical" && /60 server errors/.test(bad.what_happened) && !/secret/.test(bad.what_happened), "server errors in the logs raise an alert without query strings", bad);
+  outside.logs = 0;
+  await call(FOUNDER, { action: "core_refresh", portfolio_id: PID });
+  check((await logAlert())?.status !== "open", "the log alert clears when the errors stop");
+
+  // ---- calendar
+  const events = (await rest(FOUNDER, "core_calendar_events?select=title,starts_at&order=starts_at")).body;
+  check(events.some((e) => e.title === "Investor call") && events.filter((e) => e.title === "Daily standup").length >= 7, "the calendar is read, including repeating events", events);
+  check((await rest(VIEWER, "core_calendar_events?select=title")).body?.length === 0, "nobody else sees the founder's calendar");
+  const diary = await say(FOUNDER, "Give me today's executive briefing.");
+  check(/Investor call/.test(diary.body.message?.content ?? ""), "the briefing includes the founder's calendar", diary.body.message?.content);
+  const takings = await say(FOUNDER, "What is our revenue?");
+  check(/ZAR 1[\s\u00a0,]?250/.test(takings.body.message?.content ?? "") && /not bank/.test(takings.body.message?.content ?? ""), "sales a company reported are quoted and labelled", takings.body.message?.content);
+
+  // ---- email
+  await rest(FOUNDER, "core_emails", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ portfolio_id: PID, to_address: "partner@example.test", subject: "Hello", body: "A draft." }) });
+  const draft = (await rest(FOUNDER, "core_emails?select=id,status")).body?.[0];
+  check(draft?.status === "draft" && outside.mails.length === 0, "writing an email sends nothing");
+  check((await rest(FOUNDER, `core_emails?id=eq.${draft.id}`, { method: "PATCH", body: JSON.stringify({ status: "sent" }) })).status >= 400, "a draft cannot be marked sent from the browser");
+  check((await call(VIEWER, { action: "core_send_email", portfolio_id: PID, email_id: draft.id })).status === 403, "only the owner can send");
+  const sends = await Promise.all([1, 2].map(() => call(FOUNDER, { action: "core_send_email", portfolio_id: PID, email_id: draft.id })));
+  check(sends.filter((r) => r.status === 200).length === 1 && outside.mails.length === 1 && outside.mails[0].to[0] === "partner@example.test", "two presses of Send deliver one email", [sends, outside.mails]);
+  await rest(FOUNDER, "core_email_prefs", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ portfolio_id: PID, enabled: true }) });
+  await must(rest(null, "notifications", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ portfolio_id: PID, user_id: FOUNDER, kind: "core_alert", title: "Test alert", body: "Detail." }) }));
+  const mailsBefore = outside.mails.length;
+  await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
+  await call(null, { action: "core_cycle" }, { "x-orion-cron": CRON });
+  const alertsMailed = outside.mails.slice(mailsBefore).filter((m) => m.subject === "Rigel: Test alert");
+  check(alertsMailed.length === 1 && alertsMailed[0].to[0] === "founder@example.test", "an alert is emailed to its owner once", outside.mails.slice(mailsBefore).map((m) => m.subject));
 
   // ---- execution
   check((await call(VIEWER, { action: "core_create_issue", portfolio_id: PID, action_item_id: approvedItem.id })).status === 403, "a viewer cannot execute anything");

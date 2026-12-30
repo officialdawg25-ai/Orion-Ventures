@@ -40,6 +40,8 @@ export type CoreContext = {
   memory: CoreMemory[];
   executives: { id: string; role_key: string; title: string; configured: boolean }[];
   finance_connected: boolean;
+  /** The caller's own calendar, when one is connected. */
+  calendar?: { title: string; starts_at: string; all_day: boolean }[];
   deployments?: { subsidiary_id: string; commit_sha: string; state: string; failing: string[]; checked_at: string }[];
   /** Figures each subsidiary reported about itself. Absent for viewers. */
   reports?: { subsidiary_id: string; reported_at: string; metrics: { label: string; value: number; unit: string }[] }[];
@@ -206,6 +208,10 @@ export function answerFromRecords(route: Route, ctx: CoreContext, message: strin
         lines.push("**Coming up:** " + ctx.meetings_next_7_days.slice(0, 3).map((m) => `${m.title} (${fmtTime(m.starts_at)})`).join("; ") + ".");
         ctx.meetings_next_7_days.slice(0, 3).forEach((m) => evidence.push(ev.meeting(m)));
       }
+      if (ctx.calendar?.length) {
+        const soon = ctx.calendar.filter((e) => Date.parse(e.starts_at) < now.getTime() + 36 * 3_600_000).slice(0, 5);
+        if (soon.length) lines.push("**Your calendar:** " + soon.map((e) => `${e.title} (${e.all_day ? `${e.starts_at.slice(0, 10)}, all day` : fmtTime(e.starts_at)})`).join("; ") + ".");
+      }
       if (ctx.opportunities.length) lines.push("**Opportunities on record:** " + ctx.opportunities.map((o) => o.title).join("; ") + ".");
       const unmonitored = ctx.subsidiaries.filter((s) => !s.monitoring_enabled).length;
       lines.push("", `I cannot see: financial accounts (none connected)${unmonitored ? `, and the health of ${plural(unmonitored, "unmonitored subsidiary", "unmonitored subsidiaries")}` : ""}.`);
@@ -265,9 +271,20 @@ export function answerFromRecords(route: Route, ctx: CoreContext, message: strin
       break;
     }
     case "financial": {
-      lines.push(`No financial account is connected for ${all ? "any subsidiary" : subs.map((s) => s.name).join(", ")}, so I have no revenue, expense or cash figures, and I will not estimate them.`);
-      lines.push("Connecting an accounting or payments source (for example the ledger or Stripe) is an integration that has to be built and verified first.");
-      uncertainties.push("Financial data: not connected.");
+      const money = subs.flatMap((s) => {
+        const r = ctx.reports?.find((x) => x.subsidiary_id === s.id);
+        const figures = r?.metrics.filter((m) => /^[A-Z]{3}$/.test(m.unit)) ?? [];
+        if (figures.length) evidence.push(ev.sub(s));
+        return figures.map((m) => `- **${s.name}:** ${m.label}: ${m.unit} ${m.value.toLocaleString("en-ZA")} (reported ${r!.reported_at.slice(0, 10)})`);
+      });
+      if (money.length) {
+        lines.push("**Figures from each company's own app records**", ...money, "", "These are what the apps recorded. They are not bank or accounting figures, and they do not include expenses or cash.");
+        uncertainties.push("No bank or accounting system is connected.");
+      } else {
+        lines.push(`No financial account is connected for ${all ? "any subsidiary" : subs.map((s) => s.name).join(", ")}, so I have no revenue, expense or cash figures, and I will not estimate them.`);
+        lines.push("A company's sales appear here once its status address is switched on.");
+        uncertainties.push("Financial data: not connected.");
+      }
       break;
     }
     case "capability": {
@@ -387,7 +404,7 @@ export function coreSystemPrompt(ctx: CoreContext, route: Route): string {
     `This question is owned by: ${route.roles.join(", ")}. Answer from their perspective and say when it needs another executive.`,
     "Rules you never break:",
     "- Use only the facts inside <records>. Never invent figures, statuses, events, people or activity. If the records do not say, say you do not know and what would be needed.",
-    "- Financial figures: none are connected unless <records> contains them. Do not estimate revenue, cost or cash.",
+    "- Financial figures: use only those in <records>. They come from each company's app records, not a bank or ledger; say so. Do not estimate revenue, cost or cash.",
     "- Do not merge subsidiaries' information or imply one can see another's private records.",
     "- Never say something is done when it is only proposed. You cannot execute anything; you can only propose actions, which the founder creates or approves.",
     "- Anything involving payments, contracts, production deployments, deletions, permissions or ownership is authority level 3 or 4 and needs explicit approval.",

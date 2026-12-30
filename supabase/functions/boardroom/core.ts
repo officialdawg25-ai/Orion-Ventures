@@ -16,7 +16,7 @@ import type { ExecutionLedger, ModelClient, ModelConfig } from "../_shared/board
 import { route, type Focus, type SubsidiaryRef } from "../_shared/core/intent.ts";
 import { answerFromRecords, CORE_SCHEMA, coreSystemPrompt, coreUserPrompt, parseCoreModel, type CoreAnswer, type CoreContext, type ProposedAction } from "../_shared/core/respond.ts";
 import { probe, shouldProbe } from "../_shared/core/probe.ts";
-import { pushNotifications, refreshDeployments, refreshReports, ringIfNeeded } from "./rigel.ts";
+import { pushNotifications, emailNotifications, refreshCalendar, refreshLogs, refreshDeployments, refreshReports, ringIfNeeded } from "./rigel.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Result = { status: number; body: Record<string, unknown> };
@@ -72,8 +72,11 @@ export async function coreCycle(admin: SupabaseClient): Promise<Record<string, u
       probes: await step("probes", () => probePortfolio(admin, pid, false)),
       deployments: await step("deployments", () => refreshDeployments(admin, pid)),
       reports: await step("reports", () => refreshReports(admin, pid)),
+      logs: await step("logs", () => refreshLogs(admin, pid)),
+      calendar: await step("calendar", () => refreshCalendar(admin, pid)),
       alerts_from_records: await step("scan", async () => (await admin.rpc("core_scan_records", { p_portfolio_id: pid })).data ?? 0),
       push: await step("push", () => pushNotifications(admin, pid)),
+      email: await step("email", () => emailNotifications(admin, pid)),
       calls: await step("calls", () => ringIfNeeded(admin, pid)),
     });
   }
@@ -152,6 +155,10 @@ async function coreMessage(body: Record<string, unknown>, d: CoreDeps): Promise<
   ]);
   ctx.deployments = (deployments.data ?? []) as CoreContext["deployments"];
   ctx.reports = (reports.data ?? []) as CoreContext["reports"];
+  // The calendar belongs to one person: filtered by the caller even when read with the server's key (phone calls).
+  const { data: events } = await d.admin.from("core_calendar_events").select("title, starts_at, all_day").eq("portfolio_id", pid).eq("user_id", d.userId)
+    .gt("ends_at", new Date().toISOString()).order("starts_at").limit(20);
+  ctx.calendar = (events ?? []) as CoreContext["calendar"];
   const refs: SubsidiaryRef[] = ctx.subsidiaries.map((s) => ({ code: s.code, name: s.name, aliases: s.aliases, is_holding: s.is_holding }));
   const r = route(message, refs, focus);
 

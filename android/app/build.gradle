@@ -1,0 +1,35 @@
+// Rigel for Android: a Trusted Web Activity, so the app is the deployed site run by the phone's browser,
+// with its notifications and voice, and never a second copy of the code.
+plugins { id "com.android.application" }
+
+def host = System.getenv("RIGEL_HOST") ?: "orion-ventures.officialdawg25.workers.dev"
+def keystore = System.getenv("RIGEL_KEYSTORE_FILE")
+
+android {
+    namespace "ventures.orion.rigel"
+    compileSdk 35
+    defaultConfig {
+        applicationId "ventures.orion.rigel"
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
+        versionName "1.0"
+        manifestPlaceholders = [host: host]
+        resValue "string", "launch_url", "https://${host}/"
+        resValue "string", "asset_statements",
+            "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${host}\\\"}}]"
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv("RIGEL_KEYSTORE_PASSWORD")
+                keyAlias "rigel"
+                keyPassword System.getenv("RIGEL_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes { release { if (keystore) signingConfig signingConfigs.release } }
+}
+
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0" }

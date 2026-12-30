@@ -16,6 +16,7 @@ psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221090000_executive_boardroo
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261222090000_operating_teams.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261229090000_orion_core.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261230090000_rigel.sql
+psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261231090000_rigel_connections.sql
 psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-security.sql
 psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-boardroom.sql
 psql -v ON_ERROR_STOP=1 -f .github/scripts/test-db-operating-teams.sql
