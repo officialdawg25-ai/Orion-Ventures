@@ -61,6 +61,7 @@ Never place a Supabase `service_role` key, provider secret or privileged credent
 
 ## Documentation
 
+- [JARVIS desktop assistant](jarvis/README.md): voice and hand control for Windows, a separate application in `jarvis/`
 - [Product requirements](docs/product/product-requirements.md)
 - [System architecture](docs/architecture/system-architecture.md)
 - [Data model](docs/architecture/data-model.md)

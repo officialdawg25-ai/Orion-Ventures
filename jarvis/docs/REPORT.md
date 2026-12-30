@@ -1,0 +1,117 @@
+# Orion JARVIS: study, design and evidence
+
+## 1. The reference video
+
+31.6 seconds, one take from a hand-held phone with captions added.
+
+**Visible or audible**
+
+| Time | Event |
+|---|---|
+| 0:00 | Two claps 260 ms apart and "Wake up, daddy's home". The screen goes from black to a start-up animation |
+| 0:03 | A command centre: gauges, a circular core, a waveform, an icon dock |
+| 0:03–0:05 | "Activate holo desk" opens a dark desk with five panels. The webcam light comes on only now, and the camera picture becomes the background |
+| 0:07 | Hands together: the panels clear with a ripple |
+| 0:07–0:10 | Both hands pinch and hold. A ring of items opens around each hand. Dragging to an item and letting go opens it there |
+| 0:12–0:17 | One panel is dragged onto another. The assistant says what it will do and shows Approve and Reject |
+| 0:19–0:22 | "Go ahead" is accepted as approval. The assistant reports the start |
+| 0:25 | Two hands shrink a panel |
+
+Colours carry meaning: blue is normal, orange has focus, green is held.
+
+**Cannot be established:** which software or models are used, whether anything was edited or sped up, whether the printer really printed, how reliable it is, whether it always listens, what happens on errors, and whether anything runs in the cloud. No control of the operating system is shown.
+
+**Carried over:** double clap, camera on only for the desk, cursor on each hand, pinch-and-hold ring, drag to act, panel move and resize, colour meanings, approval by voice. **Added:** an explicit start gesture, approval by hand, real desktop control, and checked results.
+
+## 2. Design
+
+```
+webcam -> MediaPipe worker -> pose and gesture engine --+
+microphone -> wake word, speech detection, recognition -+-> ActionEngine -> tool -> Windows companion
+typed text, AI (optional) ------------------------------+       |
+                                                                +-> approval, check, audit log
+```
+
+- **One way in.** Voice, gestures, buttons and the AI all call the same `ActionEngine`. A tool that is not on its list cannot run.
+- **Result states.** *Done, checked* means the new state was read back from Windows. *Sent, not confirmed* means Windows offers no way to check, for example a key press. Anything else means it did not happen.
+- **Windows companion.** `JarvisHost.exe` has a fixed list of operations and talks only to its parent process over a private pipe. It opens no network port and has no "run this command" operation.
+- The existing Orion application is not changed.
+
+## 3. Security
+
+| Level | Examples | Rule |
+|---|---|---|
+| 1 | Volume, open an app, screenshot | Runs at once |
+| 2 | Close a window, type text, open or run a project, move a file | One approval, by voice, hand or click |
+| 3 | Shut down, restart, sleep, delete a file | A held approval or the exact phrase |
+| 4 | Reading passwords, switching off security, hidden recording, free shell access | Always refused and logged |
+
+- Approvals need 0.6 s on screen first and expire after 30 s. A hand that was already pinching does not count.
+- The AI cannot approve its own requests. Once it has read text written by others (window titles, file names, logs), every action needs approval for the rest of that conversation.
+- Files: only your document folders and project folders. No hidden files, network paths or links leading out. Programs found in a search are never opened. Nothing is overwritten, and deleting means the Recycle Bin.
+- Camera pictures and sound stay in memory and are never saved. Speech not addressed to the assistant is not transcribed. Presence detection looks only at movement.
+- Locking Windows switches off the camera, the microphone and desktop control. The tray menu switches both sensors off at any time.
+- The interface has no network access, no Node access and never receives the AI key.
+- Every entry in the audit log contains the fingerprint of the one before it, so an edited or removed line is noticed. Removing entries from the end is not detectable.
+- With the AI on, what you ask and the results of actions go to Anthropic. The default model requires 30-day data retention, and a declined request may be answered by a fallback model.
+
+## 4. Evidence
+
+| Suite | Where | What is real |
+|---|---|---|
+| 149 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI against a stand-in server, files, audit log |
+| 49 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
+| 14 native and 5 whole-app tests | Windows Server, GitHub Actions | Notepad opened, typed into, double-clicked and closed; the real pointer; screenshot; key encryption. The hand is synthetic here |
+| Installer | Windows Server, GitHub Actions | Installed silently, then passed its own start-up check, which transcribes a recorded phrase |
+
+The dim-room hand in the reference video was also run through the camera path locally. It started control, opened the ring on the pinch and was followed for 12 seconds without a break. That footage is not in this repository.
+
+**Measured on a 4-core virtual machine without a graphics chip**
+
+| | Memory | Processor |
+|---|---|---|
+| Waiting | 0.65 GB | 0.1 core |
+| Listening | 0.68 GB | 0.2 core |
+| Tracking hands | 1.3 GB | 1.5 cores |
+
+- Hand tracking ran at 6 to 7 frames a second, about 0.1 s from frame to cursor. Almost all of that is software-emulated graphics. Speed on a normal PC has not been measured.
+- Speech is recognised in about 0.1 s, after 0.5 s of silence that marks the end of a sentence.
+- Wake word on 160 synthetic recordings: heard 30 of 32 times in each condition, no false alarm in 128 other sentences.
+
+**Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist.
+
+## 5. Status of each requirement
+
+**VERIFIED**: shown by a test with a real effect. **PARTIAL**: works, but part is untested or limited. **BLOCKED**: needs something not available here. **PROPOSED**: not built.
+
+| Requirement | Status | Note |
+|---|---|---|
+| Hand detection, both hands, poses | VERIFIED | Photographs and the reference clip, not a live webcam |
+| Gesture mapping, thresholds, calibration | VERIFIED | |
+| Cursor, click, double click, drag, scroll on the desktop | PARTIAL | All measured on Linux. On Windows: move and double click |
+| Holo desk, ring menu, panels, drag to act | VERIFIED | |
+| Wake word, commands, follow-ups, noise | VERIFIED | Synthetic voices, not a person across a room |
+| Double clap | PARTIAL | Generated claps pass. Real rooms differ, so sensitivity is adjustable |
+| Spoken replies, interruption | PARTIAL | Built. Never heard on a machine with speakers |
+| Applications, windows, screenshot on Windows | VERIFIED | |
+| Volume and mute | PARTIAL | Verified on Linux. The Windows test machine has no sound device |
+| Brightness | PARTIAL | Reports honestly when a display has no control. Never tried on one that has. Most external monitors do not |
+| Lock, sleep, shut down, restart | PARTIAL | The approval is tested. The action itself was never carried out |
+| Media keys, browser tabs | PARTIAL | Sent to Windows, which gives no confirmation |
+| Files, projects, scripts, diagnosis | VERIFIED | Opening in the real VS Code is untested: a stand-in was used |
+| GitHub | PARTIAL | Opens repositories in the browser. Does not read or change them |
+| AI conversation | PARTIAL | Tested against a stand-in server, not the live service |
+| Risk levels, approval, audit log | VERIFIED | |
+| Presence detection | PARTIAL | Built, off by default, not tested |
+| Smooth tracking on modest hardware | BLOCKED | Needs a real PC |
+| The 14 demonstrations on your own computer | BLOCKED | No computer was connected to this session |
+| Signed installer, automatic updates | PROPOSED | Needs a code-signing certificate |
+| 3D printer control | PROPOSED | The reference shows it. It needs the printer's address and type |
+
+## 6. First check on your own PC
+
+1. Start the app. Everything except *AI conversation* should be in order.
+2. "Jarvis, set the volume to thirty percent."
+3. Clap twice, hold up an open palm, then pinch and hold in empty space.
+4. "Jarvis, open my project", then pinch *Approve*.
+5. Open the *Tracking* panel and note the frames a second.

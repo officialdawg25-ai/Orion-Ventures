@@ -57,3 +57,11 @@ describe("false positives", () => {
 });
 it("cursor jitter at rest stays under two pixels on a 1080p screen", () => { const r = new Rig({}, 0.002).run(1000, () => SHAPES.point); const xs: number[] = []; for (let i = 0; i < 60; i++) { r.run(33, () => SHAPES.point); xs.push(r.e.pointers()[0].x * 1920); } const m = xs.reduce((a, b) => a + b) / xs.length; expect(Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length)).toBeLessThan(2); });
 it("calibration needs a real sweep", () => { expect(calibrate(Array.from({ length: 50 }, () => P))).toBeNull(); const r = calibrate(Array.from({ length: 100 }, (_, i) => ({ x: 0.2 + 0.006 * i, y: 0.3 + 0.4 * ((i * 7) % 100) / 100 })))!; expect(r.x0).toBeCloseTo(0.22, 1); expect(r.x1).toBeCloseTo(0.78, 1); });
+
+describe("which hand is which", () => {
+  const two = (a: "Left" | "Right", b: "Left" | "Right", dx: number) => [hand(SHAPES.palm, { x: 0.5 - dx, y: 0.5 }, { side: a }), hand(SHAPES.palm, { x: 0.5 + dx, y: 0.5 }, { side: b })];
+  it("counts a hand reported twice once", () => { const r = new Rig(); for (let i = 0; i < 10; i++) { r.t += 33; r.e.frame(two("Left", "Right", 0.01), A, r.t); } expect(r.e.pointers().length).toBe(1); });
+  it("tells two hands with the same label apart by position", () => { const r = new Rig(); r.t += 33; r.e.frame(two("Right", "Right", 0.25), A, r.t); const p = r.e.pointers(); expect(p.length).toBe(2); expect(p.find((x) => x.side === "Left")!.x).toBeLessThan(p.find((x) => x.side === "Right")!.x); });
+  it("keeps a drag going when the label flickers", () => { const r = new Rig().run(300, () => SHAPES.palm).run(500, () => SHAPES.pinch).run(200, () => SHAPES.pinch, "Left").run(200, () => SHAPES.pinch); expect(r.count("lost")).toBe(0); expect(r.count("cancel")).toBe(0); expect(r.count("found")).toBe(1); });
+  it("accepts a correction that lasts", () => { const r = new Rig().run(300, () => SHAPES.palm).run(1800, () => SHAPES.palm, "Left"); expect(r.e.pointers()[0].side).toBe("Left"); });
+});

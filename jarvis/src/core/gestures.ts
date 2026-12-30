@@ -51,6 +51,7 @@ export type GestureEvent =
   | { type: "found" | "lost"; side: Side };
 
 class HandTrack {
+  oddSince = 0; // since when the model has disagreed about which hand this is
   f: HandFeatures | null = null;
   seen = 0; present = false; firstSeen = 0;
   stable: Pose = "none"; private cand: Pose = "none"; private candAt = 0; private candFrames = 0;
@@ -127,24 +128,33 @@ export class GestureEngine {
 
   frame(raw: RawHand[], aspect: number, t: number): GestureEvent[] {
     const out: GestureEvent[] = [], c = this.cfg;
-    const best = new Map<Side, HandFeatures>();
-    for (const r of raw) {
+    const seen: { f: HandFeatures; len: number }[] = [];
+    for (const r of [...raw].sort((a, b) => b.score - a.score)) {
       if (r.score < c.minScore || r.image.length < 21 || r.world.length < 21) continue;
       const f = features(r, aspect);
       if (f.distanceM < c.minDistanceM || f.distanceM > c.maxDistanceM) continue;
-      // The model sometimes labels both hands the same. Keep them apart by position.
-      let side = f.side;
-      if (best.has(side)) {
-        const other: Side = side === "Left" ? "Right" : "Left";
-        if (best.has(other)) continue;
-        const a = best.get(side)!, leftmost = f.palm.x < a.palm.x ? f : a, right = leftmost === f ? a : f;
-        best.set("Left", { ...leftmost, side: "Left" }); best.set("Right", { ...right, side: "Right" });
-        side = other; continue;
-      }
-      best.set(side, f);
+      const len = Math.hypot((r.image[9].x - r.image[0].x) * aspect, r.image[9].y - r.image[0].y);
+      // The model sometimes reports one hand twice. Two real hands cannot be in the same place.
+      if (seen.length < 2 && !seen.some((o) => Math.hypot((o.f.palm.x - f.palm.x) * aspect, o.f.palm.y - f.palm.y) < 0.5 * Math.max(o.len, len))) seen.push({ f, len });
     }
+    const best = this.assign(seen.map((x) => x.f), aspect, t);
     for (const h of Object.values(this.hands)) this.step(h, best.get(h.side) ?? null, t, out);
     return out;
+  }
+
+  /** Left and right labels flicker, most of all for a hand seen from the back or the side. A hand that is where it was a moment ago is the same hand. */
+  private assign(l: HandFeatures[], aspect: number, t: number): Map<Side, HandFeatures> {
+    const cost = (f: HandFeatures, side: Side) => {
+      const h = this.hands[side], wrong = f.side === side ? 0 : 0.3, place = 0.02 * (side === "Left" ? f.palm.x : 1 - f.palm.x);
+      if (!h.present || !h.f) return 0.3 + wrong + place;
+      const d = Math.hypot((h.f.palm.x - f.palm.x) * aspect, h.f.palm.y - f.palm.y), corrected = !h.pinching && h.oddSince > 0 && t - h.oddSince > 1200;
+      return (d < 0.25 && !(wrong && corrected) ? d : 0.4 + wrong) + place;
+    };
+    const [a, b] = l, m = new Map<Side, HandFeatures>(); if (!a) return m;
+    const straight = cost(a, "Left") + (b ? cost(b, "Right") : 0), crossed = cost(a, "Right") + (b ? cost(b, "Left") : 0);
+    const put = (f: HandFeatures, side: Side) => { const h = this.hands[side]; h.oddSince = f.side === side ? 0 : h.oddSince || t; m.set(side, { ...f, side }); };
+    if (straight < crossed) { put(a, "Left"); if (b) put(b, "Right"); } else { put(a, "Right"); if (b) put(b, "Left"); }
+    return m;
   }
 
   private step(h: HandTrack, f: HandFeatures | null, t: number, out: GestureEvent[]) {
