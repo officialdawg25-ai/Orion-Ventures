@@ -115,3 +115,30 @@ The dim-room hand in the reference video was also run through the camera path lo
 3. Clap twice, hold up an open palm, then pinch and hold in empty space.
 4. "Jarvis, open my project", then pinch *Approve*.
 5. Open the *Tracking* panel and note the frames a second.
+
+## 7. Phone versions
+
+The web page and the Android app share the Windows version's interface, gesture engine, commands, approvals and audit log. A small layer answers in place of the desktop.
+
+- **Android app.** The interface is inside the app and cannot load anything from the internet or open another page. It may ask the Kotlin side for a fixed list of operations, nothing else. Speech recognition runs on the phone. The AI key is encrypted with the phone's keystore, and is sent only to Anthropic.
+- **Not possible for an app on Android:** locking the phone, closing other apps, taking screenshots and moving a pointer over other apps. JARVIS says so and explains what to press. Doing it would need the accessibility permission, which is not requested.
+- **Web page.** Commands that need the device are refused with the reason.
+- The microphone and camera stop when the app is left, checked against Android's own list of active recordings.
+
+| Suite | Where | What is real |
+|---|---|---|
+| 36 logic tests | Linux and Windows | Phone tools, commands and refusals |
+| 11 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
+| 13 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, wrong AI key, key encryption, spoken reply, microphone released |
+| Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
+| Live page | The real internet address | Opens, answers a command, tracks frames |
+
+| Requirement on phones | Status | Note |
+|---|---|---|
+| Volume, mute, brightness, torch, opening apps | VERIFIED | Read back from Android |
+| Wake word and commands in the app | VERIFIED | Synthetic voice, not a person across a room |
+| Timer, alarm | PARTIAL | Handed to the Clock app, which does not confirm it |
+| Music keys | PARTIAL | Only whether sound is playing can be read back |
+| Hand tracking on a phone | PARTIAL | Works on real photographs. Speed on a real phone has not been measured |
+| Speech on the web page | PARTIAL | Depends on the browser's service. Never tried with the real one |
+| A real Android phone | BLOCKED | None was connected to this session |

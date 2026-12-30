@@ -1,16 +1,31 @@
 # Orion JARVIS
 
-A hands-free assistant for Windows. Speak to it, or use your hands in front of a webcam, and it operates the real computer. Speech and hand tracking run on your own machine.
+A hands-free assistant. Speak to it, or use your hands in front of the camera, and it operates the real device. There are three versions:
 
-## Install
+| Version | Get it | What it controls |
+|---|---|---|
+| Android 8 or newer | [Orion-JARVIS.apk](https://github.com/officialdawg25-ai/Orion-Ventures/releases/download/jarvis-v0.2.0/Orion-JARVIS.apk) | The phone: volume, brightness, flashlight, apps, music, timers, alarms, settings pages |
+| Windows 10 or 11 (64-bit) | [Orion-JARVIS-Setup.exe](https://github.com/officialdawg25-ai/Orion-Ventures/releases/download/jarvis-v0.2.0/Orion-JARVIS-Setup.exe) | The computer: windows, pointer, applications, files, projects |
+| Web page | `/jarvis/` on the Orion Ventures site | Itself only. A browser does not let a page control the device |
 
-1. Open the latest successful **JARVIS** run under this repository's *Actions* tab and download **Orion-JARVIS-installer** (sign in to GitHub first).
-2. Run the setup file. It is not signed yet, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
-3. On first start, allow the microphone and camera. Nothing is switched on before that.
+In the apps, speech and hand tracking run on your own device. On the web page hand tracking does too, but speech goes through your browser's speech service.
 
-Needs Windows 10 or 11 (64-bit), a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, including a built-in one, makes hand tracking much smoother.
+## Install on Android
 
-## Use
+1. Open the APK link in Chrome on the phone and download it (about 210 MB).
+2. Open the file. Android asks you to allow installs from Chrome: allow it, go back and choose *Install*. If Play Protect warns that it doesn't know the app, choose *More details*, then *Install anyway*.
+3. Open Orion JARVIS and allow the camera and microphone when it asks.
+
+Brightness needs one extra switch, which JARVIS opens for you. The microphone and camera stop when you leave the app, so the wake word works only while JARVIS is on the screen.
+
+## Install on Windows
+
+1. Download and run the setup file. It is not signed yet, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
+2. On first start, allow the microphone and camera. Nothing is switched on before that.
+
+Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, including a built-in one, makes hand tracking much smoother.
+
+## Use on Windows
 
 | Say or do | What happens |
 |---|---|
@@ -38,6 +53,10 @@ Every mapping, threshold and delay can be changed in *Settings*. *Calibrate reac
 
 Open questions ("explain what a mutex is") need a Claude API key, entered in *Settings*. Windows encrypts it, and only the desktop process can use it. Everything in the tables above works without one.
 
+## Use on a phone
+
+"Jarvis, increase the volume", "set brightness to 60 percent", "turn on the flashlight", "open WhatsApp", "set a timer for 10 minutes", "set an alarm for 6:30", "next song", "search for the weather in Lagos", "open Wi-Fi settings", "activate holo desk". Or press **Talk** and leave out the name. The hand gestures are the same, inside JARVIS.
+
 ## Develop
 
 ```
@@ -49,6 +68,8 @@ npm test            # logic
 npm run test:e2e    # the whole app on a private Linux desktop (needs Xvfb, openbox, pulseaudio, xdotool, wmctrl, xterm, xev, ffmpeg)
 npm run test:windows
 npm run dist        # Windows installer
+npm run build:phone # the web page
+npm run android:assets && gradle -p android :app:assembleDebug   # the Android app, needs the Android SDK
 ```
 
 See [docs/REPORT.md](docs/REPORT.md) for the design, the security model, the test results and what is not proven yet.
