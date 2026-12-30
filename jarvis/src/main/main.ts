@@ -22,6 +22,10 @@ if (process.env.JARVIS_DATA && !app.isPackaged) app.setPath("userData", process.
 // Hidden windows must keep tracking hands and listening, or desktop control would stop when the interface closes.
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+// Hand tracking needs a WebGL context even when it runs on the processor. Only this app's own pages ever use it.
+app.commandLine.appendSwitch("enable-unsafe-swiftshader");
+// The interface has no business on the network, and neither has Chromium's own background traffic. The AI and GitHub calls go through Node, not through this.
+app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
 protocol.registerSchemesAsPrivileged([{ scheme: "jarvis", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -97,7 +101,7 @@ function startSpeech() {
   const models = res("models");
   if (!fs.existsSync(path.join(models, "silero_vad.onnx"))) { speechState({ error: "Speech models are not installed. Run “npm run models”.", ready: false }); return; }
   speech = utilityProcess.fork(path.join(root, "speech", "worker.cjs"), [], { serviceName: "Orion JARVIS speech", stdio: TEST ? "inherit" : "ignore" });
-  speech.postMessage({ t: "init", models, tmp: data("tmp"), wake: settings.voice.wakeSensitivity, clap: settings.clap });
+  speech.postMessage({ t: "init", models, tmp: data("tmp"), wake: settings.voice.wakeSensitivity, check: path.join(root, "speech", "check.wav"), clap: settings.clap });
   speech.on("message", (m: SpeechOut) => {
     if (m.t === "ready") speechState({ ready: true, error: null, loadMs: m.ms });
     else if (m.t === "error") speechState({ error: m.message });
@@ -166,7 +170,7 @@ const calls: Record<string, (...a: any[]) => unknown> = {
     if (k === null) { fs.rmSync(keyFile(), { force: true }); ai.setKey(null); return { ok: true, message: "Key removed." }; }
     const key = str(k, 300).trim(); if (!/^sk-ant-[\w-]{20,}$/.test(key)) return { ok: false, message: "That doesn't look like a Claude API key. It starts with sk-ant-." };
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, message: "This computer can't encrypt the key, so it was not saved." };
-    fs.writeFileSync(keyFile(), safeStorage.encryptString(key), { mode: 0o600 }); ai.setKey(key); return { ok: true, message: "Key saved, encrypted for your Windows account." };
+    fs.writeFileSync(keyFile(), safeStorage.encryptString(key), { mode: 0o600 }); ai.setKey(key, process.env.ANTHROPIC_BASE_URL); return { ok: true, message: "Key saved, encrypted for your Windows account." };
   },
   run: (t: unknown, a: unknown, s: unknown) => assistant.run(str(t, 60), a, s === "gesture" ? "gesture" : "ui"),
   hear: (t: unknown) => assistant.hear(str(t), "ui"),

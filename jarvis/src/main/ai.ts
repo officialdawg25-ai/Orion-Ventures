@@ -21,11 +21,11 @@ If nothing you have can do what was asked, say so briefly. If a request is ambig
 export type AiReply = { text: string; executions: Execution[] };
 
 export class Ai {
-  private client: Anthropic | null = null; private history: Msg[] = []; private lastAt = 0; private abort: AbortController | null = null; private names = new Map<string, string>();
+  private client: Anthropic | null = null; private history: Msg[] = []; private lastAt = 0; private abort: AbortController | null = null; private names = new Map<string, string>(); private tainted = false;
   constructor(private engine: ActionEngine, private opts: () => { model: string; effort: "low" | "medium" | "high" }) {}
   get ready() { return !!this.client; }
   setKey(key: string | null, baseURL?: string) { this.client = key ? new Anthropic({ apiKey: key, maxRetries: 2, timeout: 60000, ...(baseURL ? { baseURL } : {}) }) : null; this.reset(); }
-  reset() { this.history = []; }
+  reset() { this.history = []; this.tainted = false; }
   cancel() { this.abort?.abort(); }
 
   private tools(): Anthropic.Beta.Messages.BetaTool[] {
@@ -36,12 +36,14 @@ export class Ai {
     });
   }
 
-  async ask(text: string, note?: string): Promise<AiReply> {
+  async ask(text: string, note?: string, noteUntrusted = false): Promise<AiReply> {
     if (!this.client) throw new Error("No AI model is connected");
     // The history is append-only. A new conversation starts after a pause or when it grows long, never by trimming.
     if (Date.now() - this.lastAt > 10 * 60000 || this.history.length > 80) this.reset();
+    if (noteUntrusted) this.tainted = true;
     const start = this.history.length, ac = new AbortController(); this.abort = ac;
-    const done: Execution[] = []; let tainted = false;
+    // Text written by others stays in the conversation, so everything after it needs approval until a new conversation starts.
+    const done: Execution[] = [];
     this.history.push({ role: "user", content: note ? `${text}\n\n[Context from the application: ${note}]` : text });
     try {
       for (let turn = 0; turn < 8; turn++) {
@@ -57,8 +59,8 @@ export class Ai {
           // One at a time: approvals are answered one by one, and order can matter.
           for (const b of r.content) if (b.type === "tool_use") {
             const name = this.names.get(b.name) ?? b.name;
-            const e = ac.signal.aborted ? null : await this.engine.request(name, b.input, "ai", { tainted });
-            if (e) { done.push(e); if (this.engine.tools.get(name)?.untrusted) tainted = true; }
+            const e = ac.signal.aborted ? null : await this.engine.request(name, b.input, "ai", { tainted: this.tainted });
+            if (e) { done.push(e); if (this.engine.tools.get(name)?.untrusted) this.tainted = true; }
             const data = e && (e as Execution & { data?: unknown }).data;
             results.push({ type: "tool_result", tool_use_id: b.id, is_error: !e || !["succeeded", "unverified"].includes(e.status), content: JSON.stringify(e ? { status: e.status, message: e.result ?? e.error, ...(data !== undefined ? { data: clip(data) } : {}) } : { status: "cancelled" }) });
           }

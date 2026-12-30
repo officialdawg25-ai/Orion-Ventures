@@ -63,14 +63,15 @@ export function features(h: RawHand, aspect: number): HandFeatures {
   const palmLen = Math.max(1e-6, dist(w[0], w[9]));
   const s = [5, 9, 13, 17].map((m) => fingerStraightness(w, m));
   // The thumb is open when its tip is well away from the base of the index and middle fingers.
-  const thumbOpen = clamp01((Math.min(dist(w[4], w[5]), dist(w[4], w[9])) / palmLen - 0.45) / 0.35);
+  const thumbOut = Math.min(dist(w[4], w[5]), dist(w[4], w[9])) / palmLen, thumbOpen = clamp01((thumbOut - 0.45) / 0.35);
   const ext = [thumbOpen > 0.5, s[0] > 0.55, s[1] > 0.55, s[2] > 0.55, s[3] > 0.55] as HandFeatures["extended"];
 
   const pinchRatio = dist(w[4], w[8]) / palmLen;
   // In a fist the thumb also rests near the index tip. A pinch keeps the index tip away from the palm.
   const indexReach = dist(w[8], w[0]) / Math.max(1e-6, dist(w[5], w[0]));
   const others = Math.max(s[1], s[2], s[3]);
-  const pinchEligible = indexReach > 1.12 || others > 0.55;
+  // With a flat hand seen from its edge, the thumb lies along the index finger: near its middle joint, not its tip.
+  const pinchEligible = (indexReach > 1.12 || others > 0.55) && (pinchRatio > 0.4 || dist(w[4], w[8]) < dist(w[4], w[6]));
 
   const ax = (im[9].x - im[0].x) * aspect, ay = im[9].y - im[0].y;
   const rollDeg = (Math.atan2(ax, -ay) * 180) / Math.PI;
@@ -87,17 +88,17 @@ export function features(h: RawHand, aspect: number): HandFeatures {
   const [i, m, r, p] = s;
   const up = (v: number) => clamp01((v - 0.4) / 0.4), down = (v: number) => clamp01((0.7 - v) / 0.4);
   const cand: [Pose, number][] = [
-    ["palm", Math.min(up(i), up(m), up(r), up(p), clamp01(thumbOpen + 0.35))],
+    ["palm", Math.min(up(i), up(m), up(r), up(p), clamp01(thumbOpen + 0.55))],
     ["point", Math.min(up(i), down(m), down(r), down(p))],
     ["two", Math.min(up(i), up(m), down(r), down(p))],
     ["three", Math.min(up(i), up(m), up(r), down(p))],
   ];
   const curled = Math.min(down(i), down(m), down(r), down(p));
-  if (curled > 0.35 && thumbOpen > 0.5) {
+  if (curled > 0.35 && thumbOut > 0.52) {
     // Thumb direction in the image decides up or down; sideways is not a gesture.
     const tx = (im[4].x - im[2].x) * aspect, ty = im[4].y - im[2].y, tm = Math.hypot(tx, ty) || 1;
-    if (-ty / tm > 0.75) cand.push(["thumb_up", Math.min(curled, thumbOpen)]);
-    else if (ty / tm > 0.75) cand.push(["thumb_down", Math.min(curled, thumbOpen)]);
+    if (-ty / tm > 0.75) cand.push(["thumb_up", Math.min(curled, clamp01((thumbOut - 0.42) / 0.15))]);
+    else if (ty / tm > 0.75) cand.push(["thumb_down", Math.min(curled, clamp01((thumbOut - 0.42) / 0.15))]);
   } else cand.push(["fist", curled]);
   for (const [k, v] of cand) if (v > conf) { pose = k; conf = v; }
   if (pinchEligible && pinchRatio < 0.28) { pose = "pinch"; conf = clamp01((0.42 - pinchRatio) / 0.25); }

@@ -24,7 +24,7 @@ export class Desk {
     this.app = await _electron.launch({ args: [root, "--no-sandbox", ...(o.args ?? [])], cwd: root, env: { ...this.env, ...o.env } as Record<string, string> });
     const log = (b: Buffer) => { if (process.env.JV_LOG) process.stderr.write(b); }; this.app.process().stdout?.on("data", log); this.app.process().stderr?.on("data", log);
     this.page = await until(() => this.app.windows().find((w) => w.url().includes("index.html")), 15000, "window");
-    await until(() => this.state((s) => s.view !== "boot"), 20000, "start-up");
+    this.page.setDefaultTimeout(5000);     await until(() => this.state((s) => s.view !== "boot"), 20000, "start-up");
   }
   volume() { return Number(this.sh("pactl", ["get-sink-volume", "@DEFAULT_SINK@"]).match(/(\d+)%/)![1]); }
   windows() { return this.sh("wmctrl", ["-l"]).trim().split("\n").filter(Boolean); }

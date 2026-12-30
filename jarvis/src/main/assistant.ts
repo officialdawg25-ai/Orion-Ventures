@@ -76,7 +76,7 @@ export class Assistant {
         this.say(said.join(" "), { ms: Date.now() - t0 });
       } else if (this.d.ai?.ready && this.d.aiEnabled()) {
         const n = this.lastTool; this.lastTool = null;
-        const r = await this.d.ai.ask(rest, n ? `the last direct command was "${n.title}", status ${n.status}: ${n.result}` : undefined);
+        const r = await this.d.ai.ask(rest, n ? `the last direct command was "${n.title}", status ${n.status}: ${n.result}` : undefined, !!n && !!this.d.engine.tools.get(n.tool)?.untrusted);
         for (const e of r.executions) this.d.onExecuted?.(e);
         this.say(r.text, { ms: Date.now() - t0 });
       } else this.say(addressed || source !== "voice" ? "I didn't understand that as a command. Open questions need an AI model, which isn't connected yet." : "Sorry, I didn't catch that.");

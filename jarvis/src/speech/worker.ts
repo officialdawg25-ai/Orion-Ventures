@@ -8,7 +8,7 @@ import { ClapDetector, DEFAULT_CLAP, type ClapConfig } from "../core/clap";
 const sherpa = require("sherpa-onnx-node");
 const SR = 16000;
 export type SpeechOut = { t: "ready"; ms: number } | { t: "error"; message: string } | { t: "wake" } | { t: "clap" } | { t: "vad"; active: boolean } | { t: "text"; text: string; wake: boolean; ms: number; seconds: number } | { t: "listening"; on: boolean };
-export type SpeechIn = { t: "init"; models: string; tmp: string; wake: number; clap?: Partial<ClapConfig> } | { t: "audio"; s: Float32Array } | { t: "listen"; ms: number } | { t: "speaking"; on: boolean } | { t: "clap"; cfg: Partial<ClapConfig> } | { t: "reset" };
+export type SpeechIn = { t: "init"; models: string; tmp: string; wake: number; check?: string; clap?: Partial<ClapConfig> } | { t: "audio"; s: Float32Array } | { t: "listen"; ms: number } | { t: "speaking"; on: boolean } | { t: "clap"; cfg: Partial<ClapConfig> } | { t: "reset" };
 
 export class SpeechEngine {
   private kws: any; private ks: any; private vad: any; private asr: any;
@@ -27,8 +27,17 @@ export class SpeechEngine {
     this.ks = this.kws.createStream();
     this.vad = new sherpa.Vad({ sileroVad: { model: path.join(m.models, "silero_vad.onnx"), threshold: 0.45, minSpeechDuration: 0.12, minSilenceDuration: 0.5, maxSpeechDuration: 14, windowSize: 512 }, sampleRate: SR, numThreads: 1, provider: "cpu", debug: false }, 30);
     this.asr = new sherpa.OfflineRecognizer({ featConfig: { sampleRate: SR, featureDim: 80 }, modelConfig: { moonshine: { preprocessor: path.join(A, "preprocess.onnx"), encoder: path.join(A, "encode.int8.onnx"), uncachedDecoder: path.join(A, "uncached_decode.int8.onnx"), cachedDecoder: path.join(A, "cached_decode.int8.onnx") }, tokens: path.join(A, "tokens.txt"), numThreads: 2, provider: "cpu", debug: false } });
+    if (m.check) this.check(m.check);
     if (m.clap) this.clap.cfg = { ...this.clap.cfg, ...m.clap };
     this.out({ t: "ready", ms: Date.now() - t0 });
+  }
+  /** Loading is not proof of working. A recorded "Jarvis, ..." goes through the whole chain before "ready" is reported. It also warms the models up. */
+  private check(file: string) {
+    const b = fs.readFileSync(file), i = b.indexOf("data") + 8, n = (b.length - i) >> 1, s = new Float32Array(n + SR); for (let k = 0; k < n; k++) s[k] = b.readInt16LE(i + k * 2) / 32768;
+    const out = this.out, got: SpeechOut[] = []; this.out = (x) => got.push(x);
+    try { for (let k = 0; k < s.length; k += 512) this.audio(s.slice(k, k + 512)); } finally { this.out = out; }
+    this.reset(); this.active = false; this.clap = new ClapDetector({ ...DEFAULT_CLAP }); this.kws.reset(this.ks); this.n = 0;
+    if (!got.some((x) => x.t === "wake") || !got.some((x) => x.t === "text" && /volume/i.test(x.text))) throw new Error("the speech models loaded but did not understand the test recording");
   }
   setClap(c: Partial<ClapConfig>) { this.clap.cfg = { ...this.clap.cfg, ...c }; }
   /** Accept speech without the wake word for a while (follow-ups and approvals). Time is counted in audio samples. */
@@ -53,7 +62,7 @@ export class SpeechEngine {
         this.kws.decode(this.ks);
         if (this.kws.getResult(this.ks).keyword) { this.kws.reset(this.ks); if (this.n - this.wakeAt > SR) this.out({ t: "wake" }); this.wakeAt = this.n; this.speakingSince = -1; this.listen(9000); }
       }
-      while (!this.vad.isEmpty()) { const seg = this.vad.front(); this.vad.pop(); this.segment(seg.samples); }
+      while (!this.vad.isEmpty()) { const seg = this.vad.front(false);  this.vad.pop(); this.segment(seg.samples); } // copied: Electron does not allow memory owned by native code
       if (this.armed && !this.active && this.n > this.armedUntil && this.speakingSince < 0) { this.armed = false; this.out({ t: "listening", on: false }); }
     }
     this.rest = buf.slice(i);

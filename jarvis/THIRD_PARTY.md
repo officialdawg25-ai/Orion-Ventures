@@ -10,4 +10,4 @@
 | Moonshine base (English) | Speech recognition | MIT |
 | React, Three.js, Zod, Claude SDK | Interface, validation, AI client | MIT |
 | Saira | Typeface | SIL OFL 1.1 |
-| LibriTTS-R voices (test recordings only) | Tests | CC BY 4.0 |
+| Speech from a LibriTTS-R voice model | Start-up check and tests | CC BY 4.0 |

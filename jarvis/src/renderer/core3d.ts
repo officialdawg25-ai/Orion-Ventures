@@ -8,7 +8,7 @@ export const TONE = { idle: "#4fb8e8", listening: "#7fe3ff", thinking: "#8fa9ff"
 function ticks(r: number, n: number, len: number, every = 0, long = 0) { const v: number[] = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, l = every && i % every === 0 ? long : len; v.push(Math.cos(a) * r, Math.sin(a) * r, 0, Math.cos(a) * (r + l), Math.sin(a) * (r + l), 0); } const g = new BufferGeometry(); g.setAttribute("position", new Float32BufferAttribute(v, 3)); return g; }
 
 export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (() => void) | null {
-  let gl: WebGLRenderer; try { gl = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" }); } catch { return null; }
+  let gl: WebGLRenderer; try { gl = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power", failIfMajorPerformanceCaveat: true }); } catch { return null; }
   const scene = new Scene(), cam = new PerspectiveCamera(32, 1, 0.1, 50); cam.position.z = 8.2; const all = new Group(); scene.add(all);
   const line = (o: number) => new LineBasicMaterial({ transparent: true, opacity: o, blending: AdditiveBlending, depthWrite: false }), mats: { color: Color }[] = [];
   const add = (g: BufferGeometry, o: number) => { const m = line(o), l = new LineSegments(g, m); mats.push(m); all.add(l); return l; };

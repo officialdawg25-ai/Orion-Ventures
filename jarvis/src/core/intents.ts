@@ -63,8 +63,8 @@ const RULES: Rule[] = [
     if (/^(?:what|how|tell me|check|is)\b/.test(s)) return T("volume.get");
     const n = numberIn(s);
     if (n !== null && !/\bby\b/.test(s)) return T("volume.set", { level: n });
-    if (/\b(up|increase|raise|louder|higher|more|boost)\b/.test(s)) return T("volume.change", { delta: n ?? 10 });
-    if (/\b(down|decrease|lower|reduce|quieter|less|drop)\b/.test(s)) return T("volume.change", { delta: -(n ?? 10) });
+    if (/\b(up|increased?|raised?|louder|higher|more|boost)\b/.test(s)) return T("volume.change", { delta: n ?? 10 });
+    if (/\b(down|decreased?|lowere?d?|reduced?|quieter|less|drop)\b/.test(s)) return T("volume.change", { delta: -(n ?? 10) });
     return null;
   }],
   [/^(?:make it |be )?(louder|quieter)$|^turn it (up|down)$/, (m) => T("volume.change", { delta: /louder|up/.test(m[1] ?? m[2]) ? 10 : -10 })],

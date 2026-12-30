@@ -26,7 +26,8 @@ function realGpu() {
   try { const gl = new OffscreenCanvas(1, 1).getContext("webgl2"); if (!gl) return false; const x = gl.getExtension("WEBGL_debug_renderer_info"); const n = x ? String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ""; gl.getExtension("WEBGL_lose_context")?.loseContext(); return !/swiftshader|llvmpipe|software|basic render/i.test(n); } catch { return false; }
 }
 async function ensure(d: typeof want) {
-  if (lm && d === want) return; lm?.close(); lm = null; want = d; const t0 = performance.now();
+  const t0 = performance.now(); if (lm && d === want) { post({ t: "ready", delegate, ms: 0 }); return; }
+  lm?.close(); lm = null; want = d;
   const order: ("GPU" | "CPU")[] = d === "GPU" ? ["GPU", "CPU"] : d === "CPU" ? ["CPU"] : realGpu() ? ["GPU", "CPU"] : ["CPU"];
   let err: unknown; for (const x of order) { try { lm = await load(x); delegate = x; break; } catch (e) { err = e; } }
   if (!lm) throw err; post({ t: "ready", delegate, ms: Math.round(performance.now() - t0) });
@@ -66,8 +67,9 @@ async function loop(stream: ReadableStream<VideoFrame>, id: number) {
   } catch (e) { post({ t: "error", message: e instanceof Error ? e.message : String(e) }); } finally { r.cancel().catch(() => {}); prev = null; }
 }
 
+let loading: Promise<void> = Promise.resolve();
 self.onmessage = async ({ data: m }: MessageEvent<VisionIn>) => {
   if (m.t === "stop") { run++; prev = null; return; }
   maxFps = m.maxFps; presence = m.presence; if (m.t === "config") return;
-  const id = ++run; try { await ensure(m.delegate); if (id === run) void loop(m.stream, id); else void m.stream.cancel(); } catch (e) { post({ t: "error", message: e instanceof Error ? e.message : String(e) }); }
+  const id = ++run; try { loading = loading.catch(() => {}).then(() => (id === run ? ensure(m.delegate) : undefined)); await loading; if (id === run) void loop(m.stream, id); else void m.stream.cancel(); } catch (e) { if (id === run) post({ t: "error", message: e instanceof Error ? e.message : String(e) }); }
 };
