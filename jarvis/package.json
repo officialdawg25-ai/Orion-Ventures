@@ -1,7 +1,7 @@
 {
   "name": "orion-jarvis",
   "productName": "Orion JARVIS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Hands-free desktop assistant: hand tracking, voice and authorised computer control",
   "author": "Orion Ventures",
@@ -38,6 +38,7 @@
     "models": "node scripts/fetch-models.mjs",
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
+    "build:phone": "vite build -c vite.mobile.config.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "dist": "npm run models && npm run build && electron-builder --win --x64 --publish never",

@@ -22,9 +22,11 @@ export type AiReply = { text: string; executions: Execution[] };
 
 export class Ai {
   private client: Anthropic | null = null; private history: Msg[] = []; private lastAt = 0; private abort: AbortController | null = null; private names = new Map<string, string>(); private tainted = false;
-  constructor(private engine: ActionEngine, private opts: () => { model: string; effort: "low" | "medium" | "high" }) {}
+  constructor(private engine: ActionEngine, private opts: () => { model: string; effort: "low" | "medium" | "high" }, private device: "computer" | "phone" = "computer") {}
   get ready() { return !!this.client; }
   setKey(key: string | null, baseURL?: string) { this.client = key ? new Anthropic({ apiKey: key, maxRetries: 2, timeout: 60000, ...(baseURL ? { baseURL } : {}) }) : null; this.reset(); }
+  /** For a device where another process holds the key and makes the request. */
+  setClient(c: Anthropic | null) { this.client = c; this.reset(); }
   reset() { this.history = []; this.tainted = false; }
   cancel() { this.abort?.abort(); }
 
@@ -49,7 +51,7 @@ export class Ai {
       for (let turn = 0; turn < 8; turn++) {
         const o = this.opts();
         const r = await this.client.beta.messages.create({
-          model: o.model, max_tokens: 8000, system: SYSTEM, tools: this.tools(), messages: this.history, output_config: { effort: o.effort },
+          model: o.model, max_tokens: 8000, system: this.device === "phone" ? SYSTEM.replaceAll("computer", "phone") : SYSTEM, tools: this.tools(), messages: this.history, output_config: { effort: o.effort },
           cache_control: { type: "ephemeral" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         }, { signal: ac.signal });
         if (r.stop_reason === "refusal") { this.history.length = start; return { text: "I can't help with that one.", executions: done }; }

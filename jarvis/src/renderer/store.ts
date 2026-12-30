@@ -6,13 +6,15 @@ import type { Boot, SpeechState } from "../core/ipc";
 import type { Settings } from "../core/settings";
 import type { Phase, Turn } from "../main/assistant";
 import type { Stats } from "../main/telemetry";
+import { narrow, phone } from "./device";
 
 export type PanelName = "system" | "apps" | "windows" | "files" | "projects" | "controls" | "conversation" | "activity" | "tracking" | "clock" | "settings";
-export const PANELS: { name: PanelName; label: string; w: number; h: number }[] = [
+const ALL: { name: PanelName; label: string; w: number; h: number }[] = [
   { name: "system", label: "System", w: 380, h: 330 }, { name: "apps", label: "Applications", w: 420, h: 420 }, { name: "windows", label: "Windows", w: 400, h: 360 }, { name: "files", label: "Files", w: 420, h: 420 },
   { name: "projects", label: "Projects", w: 420, h: 380 }, { name: "controls", label: "Controls", w: 360, h: 300 }, { name: "conversation", label: "Conversation", w: 400, h: 380 }, { name: "activity", label: "Activity", w: 420, h: 380 },
   { name: "tracking", label: "Tracking", w: 380, h: 380 }, { name: "clock", label: "Clock", w: 300, h: 190 }, { name: "settings", label: "Settings", w: 520, h: 520 },
 ];
+export const PANELS = phone ? ALL.filter((p) => phone!.panels.includes(p.name)) : ALL;
 /** x and y are the panel's centre as fractions of the view. */
 export type PanelState = { name: PanelName; x: number; y: number; scale: number; z: number; grabbed: boolean };
 export type SensorStatus = "off" | "starting" | "on" | "error";
@@ -42,6 +44,8 @@ export const top = () => ++z;
 export function openPanel(name: PanelName, at?: { x: number; y: number }) {
   set((s) => {
     const old = s.panels.find((p) => p.name === name), n = s.panels.length;
+    // A phone screen has room for one panel under the other.
+    if (narrow()) { const up = !s.panels.some((p) => p.name !== name && p.y < 0.45), keep = s.panels.filter((x) => x.name !== name).sort((a, b) => b.z - a.z).slice(0, 1); return { panels: [...keep, { name, x: 0.5, y: at?.y ?? (up ? 0.29 : 0.64), scale: 1, z: top(), grabbed: false }], focus: name }; }
     const spot = at ?? old ?? [{ x: 0.24, y: 0.34 }, { x: 0.76, y: 0.34 }, { x: 0.5, y: 0.32 }, { x: 0.26, y: 0.66 }, { x: 0.74, y: 0.66 }][n % 5];
     const p: PanelState = { name, x: spot.x, y: spot.y, scale: old?.scale ?? 1, z: top(), grabbed: false };
     return { panels: [...s.panels.filter((x) => x.name !== name), p], focus: name };

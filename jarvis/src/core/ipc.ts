@@ -31,7 +31,18 @@ export interface Calls {
   appIcons(): Promise<{ name: string; id: string }[]>;
 }
 export type Pointer = { k: "move"; x: number; y: number } | { k: "down" | "up" } | { k: "wheel"; dx: number; dy: number };
+export interface MicPort { level: number; readonly on: boolean; start(v: Settings["voice"]): Promise<void>; stop(): void }
+export interface VoicePort { speaking: boolean; voices(): { name: string }[]; say(t: string): void; hush(): void }
+/** Present when the interface runs on a phone, where one page holds both the interface and the assistant. */
+export type Phone = {
+  kind: "android" | "web";
+  /** Panels this device has something to show in. */
+  panels: string[];
+  mic?: (ended: (why: string) => void) => MicPort;
+  voice?: (cfg: () => Settings["voice"], onSpeaking: (on: boolean) => void) => VoicePort;
+};
 export interface Bridge extends Calls {
+  phone?: Phone;
   audio(s: Float32Array): void; speaking(on: boolean): void; uiDone(id: number, say: string | null): void; pointer(p: Pointer): void; sensors(s: SensorState): void; overlay(o: Overlay): void;
   on(f: (p: Push) => void): () => void;
 }

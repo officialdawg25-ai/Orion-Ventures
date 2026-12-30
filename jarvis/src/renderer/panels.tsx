@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Execution } from "../core/engine";
 import type { WindowInfo } from "../core/host";
 import type { FileHit, Project } from "../main/files";
+import { here, phone } from "./device";
 import { Settings } from "./Settings";
 import { get, live, useStore, type Item, type PanelName } from "./store";
 
@@ -17,9 +18,9 @@ export function PanelBody({ name }: { name: PanelName }) {
 function Spark({ k }: { k: "cpuPct" | "memPct" }) { const s = useStore((x) => x.stats); if (s.length < 2) return <svg className="spark" />; const d = s.map((v, i) => `${i ? "L" : "M"}${((i / 59) * 100).toFixed(1)} ${(24 - ((v[k] ?? 0) / 100) * 22).toFixed(1)}`).join(""); return <svg className="spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden><path d={d} /></svg>; }
 function System() {
   const s = useStore((x) => x.stats.at(-1)); if (!s) return <p className="empty">Reading sensors</p>; const b = s.power?.battery;
-  const m = (l: string, v: string, pct?: number | null, k?: "cpuPct" | "memPct") => <li key={l}><span>{l}</span><b>{v}</b>{k ? <Spark k={k} /> : pct != null ? <meter min={0} max={100} high={90} value={pct} /> : null}</li>;
-  return <><ul className="metrics">{m("Processor", s.cpuPct == null ? "Not available" : `${Math.round(s.cpuPct)}% of ${s.cores} cores`, s.cpuPct, "cpuPct")}{m("Memory", `${s.memUsedGB} of ${s.memTotalGB} GB`, s.memPct, "memPct")}{m("Disk", s.disk ? `${Math.round(s.disk.freeGB)} GB free` : "Not available", s.disk?.usedPct)}{m("Battery", b ? `${b.percent}%${b.charging ? ", charging" : ""}` : "None", b?.percent)}{m("Temperature", s.power?.tempC != null ? `${Math.round(s.power.tempC)} °C` : "Not reported")}{m("Network", s.network.connected ? s.network.interfaces[0] : "Not connected")}{m("Running for", s.uptimeH < 48 ? `${Math.round(s.uptimeH)} h` : `${Math.round(s.uptimeH / 24)} days`)}{m("This assistant", `${s.selfMemMB} MB, ${s.selfCpuPct}%`)}</ul>
-    <button onClick={() => void J.hear("What happened to my computer?")}>Diagnose</button></>;
+  const m = (l: string, v: string, pct?: number | null, k?: "cpuPct" | "memPct") => phone?.kind === "web" && v === "Not reported" ? null : <li key={l}><span>{l}</span><b>{v}</b>{k ? <Spark k={k} /> : pct != null ? <meter min={0} max={100} high={l === "Battery" ? 100 : 90} value={pct} /> : null}</li>;
+  return <><ul className="metrics">{!phone && m("Processor", s.cpuPct == null ? "Not available" : `${Math.round(s.cpuPct)}% of ${s.cores} cores`, s.cpuPct, "cpuPct")}{m("Memory", s.memTotalGB ? `${s.memUsedGB} of ${s.memTotalGB} GB` : "Not reported", s.memTotalGB ? s.memPct : null, s.memTotalGB ? "memPct" : undefined)}{m(phone ? "Storage" : "Disk", s.disk ? `${Math.round(s.disk.freeGB)} GB free` : phone ? "Not reported" : "Not available", s.disk?.usedPct)}{m("Battery", b ? `${b.percent}%${b.charging ? ", charging" : ""}` : phone ? "Not reported" : "None", b?.percent)}{m("Temperature", s.power?.tempC != null ? `${Math.round(s.power.tempC)} °C` : "Not reported")}{m("Network", s.network.connected ? s.network.interfaces[0] ?? "Connected" : "Not connected")}{m(phone?.kind === "web" ? "Page open for" : "Running for", s.uptimeH < 1 ? `${Math.round(s.uptimeH * 60)} min` : s.uptimeH < 48 ? `${Math.round(s.uptimeH)} h` : `${Math.round(s.uptimeH / 24)} days`)}{m("This assistant", s.selfMemMB ? `${s.selfMemMB} MB${phone ? "" : `, ${s.selfCpuPct}%`}` : "Not reported")}</ul>
+    <button onClick={() => void J.hear(`What happened to my ${here}?`)}>Diagnose</button></>;
 }
 function Apps() {
   const [all, setAll] = useState<{ name: string; id: string }[] | null>(null), [q, setQ] = useState(""); useEffect(() => { void J.appIcons().then(setAll, () => setAll([])); }, []);
@@ -56,7 +57,7 @@ function Controls() {
   const muted = useRead<{ muted: boolean }>("volume.get", {}, 2000);
   return <><Level label="Volume" tool="volume" get="volume.get" set="volume.set" /><Level label="Brightness" tool="brightness" get="brightness.get" set="brightness.set" /><div className="chips">{muted.data && <button onClick={async () => { await J.run("volume.mute", { muted: !muted.data!.muted }, "gesture"); void muted.reload(); }}>{muted.data.muted ? "Unmute" : "Mute"}</button>}{([["Previous", "previous"], ["Play or pause", "play_pause"], ["Next", "next"]] as const).map(([l, a]) => <button key={a} onClick={() => void J.run("media.control", { action: a }, "gesture")}>{l}</button>)}</div></>;
 }
-function Conversation() { const t = useStore((s) => s.turns), end = useRef<HTMLDivElement>(null); useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [t]); return t.length ? <div className="turns">{t.map((x) => <p key={x.id} className={x.role}>{x.text}{x.ms != null && <small>{(x.ms / 1000).toFixed(1)} s</small>}</p>)}<div ref={end} /></div> : <p className="empty">Say “Jarvis”, then what you need.</p>; }
+function Conversation() { const t = useStore((s) => s.turns), end = useRef<HTMLDivElement>(null); useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [t]); return t.length ? <div className="turns">{t.map((x) => <p key={x.id} className={x.role}>{x.text}{x.ms != null && <small>{(x.ms / 1000).toFixed(1)} s</small>}</p>)}<div ref={end} /></div> : <p className="empty">{phone?.kind === "web" ? "Tap Talk or type, and ask for what you need." : "Say “Jarvis”, then what you need."}</p>; }
 
 export const WORD: Record<Execution["status"], string> = { awaiting_approval: "Waiting for you", executing: "Running", succeeded: "Done, checked", unverified: "Sent, not confirmed", failed: "Failed", denied: "Rejected", expired: "No answer", blocked: "Blocked" };
 function Activity() {
@@ -73,5 +74,5 @@ function Tracking() {
   useEffect(() => { const t = setInterval(() => { const el = c.current; if (!el || get().hidden) return; const g = el.getContext("2d")!, W = (el.width = el.clientWidth * 2), H = (el.height = el.clientHeight * 2); g.lineWidth = 3;
     for (const h of live.hands) { g.strokeStyle = h.side === "Left" ? "#7fe3ff" : "#8fa9ff"; g.fillStyle = "#e8f4fa"; g.beginPath(); for (const [a, b] of BONES) { g.moveTo(h.image[a].x * W, h.image[a].y * H); g.lineTo(h.image[b].x * W, h.image[b].y * H); } g.stroke(); for (const p of h.image) g.fillRect(p.x * W - 3, p.y * H - 3, 6, 6); }
     if (n.current) n.current.textContent = live.pointers.map((p) => `${p.side}: ${p.pose.replace("_", " ")}, ${p.distanceM.toFixed(2)} m, turned ${Math.round(p.rollDeg)}°, confidence ${Math.round(p.score * 100)}%`).join("\n") || (get().camera === "on" ? "No hands in view" : ""); }, 60); return () => clearInterval(t); }, []);
-  return <><canvas ref={c} className="hands" /><div ref={n} className="readout" /><p className="foot">{v ? `${v.fps} frames a second, ${v.inferMs} ms each on the ${v.delegate === "GPU" ? "graphics card" : "processor"}` : cam === "on" ? "Measuring" : "The camera is off."}</p></>;
+  return <><canvas ref={c} className="hands" /><div ref={n} className="readout" /><p className="foot">{v ? `${v.fps} frames a second, ${v.inferMs} ms each on the ${phone ? "phone's " : ""}${v.delegate === "GPU" ? "graphics card" : "processor"}` : cam === "on" ? "Measuring" : "The camera is off."}</p></>;
 }

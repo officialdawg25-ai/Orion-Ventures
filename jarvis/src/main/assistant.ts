@@ -10,6 +10,8 @@ export type AssistantDeps = {
   engine: ActionEngine; ai: Ai | null; aiEnabled: () => boolean; honorific: () => string;
   say: (text: string) => void; hush: () => void; ui: (c: UiCommand) => Promise<string | null>; activate: (how: string) => void;
   onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
+  /** Set on a phone. `unavailable` explains, in words, why this device can't do something the computer version can. */
+  phone?: { unavailable: (tool: string) => string | null };
 };
 
 export class Assistant {
@@ -51,7 +53,7 @@ export class Assistant {
   async hear(text: string, source: Source = "voice"): Promise<void> {
     const t0 = Date.now(); if (this.greetTimer) { clearTimeout(this.greetTimer); this.greetTimer = null; }
     const pending = this.d.engine.pending(), { addressed, rest } = stripWake(text);
-    const p = parse(rest, { pending: !!pending });
+    const p = parse(rest, { pending: !!pending, phone: !!this.d.phone });
     if (rest || addressed) this.turn("user", text, { via: source });
 
     if (p.kind === "approve") { this.approve("voice", p.text); return; }
@@ -72,7 +74,7 @@ export class Assistant {
       if (p.kind === "ui") { const r = await this.d.ui(p.command); if (r) this.say(r, { ms: Date.now() - t0 }); }
       else if (p.kind === "tools") {
         const said: string[] = [];
-        for (const i of p.intents) { const e = await this.d.engine.request(i.tool, i.args, source); this.lastTool = e; this.d.onExecuted?.(e); if (e.result) said.push(e.result); if (["denied", "expired", "failed", "blocked"].includes(e.status)) break; }
+        for (const i of p.intents) { const no = this.d.phone?.unavailable(i.tool); if (no) { said.push(no); continue; } const e = await this.d.engine.request(i.tool, i.args, source); this.lastTool = e; this.d.onExecuted?.(e); if (e.result) said.push(e.result); if (["denied", "expired", "failed", "blocked"].includes(e.status)) break; }
         this.say(said.join(" "), { ms: Date.now() - t0 });
       } else if (this.d.ai?.ready && this.d.aiEnabled()) {
         const n = this.lastTool; this.lastTool = null;

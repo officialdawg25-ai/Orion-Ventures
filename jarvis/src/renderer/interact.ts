@@ -3,6 +3,7 @@ import { GestureEngine, type GestureEvent } from "../core/gestures";
 import type { RawHand, Side } from "../core/hand";
 import type { Region } from "../core/filter";
 import type { Pointer } from "../core/ipc";
+import { narrow, phone } from "./device";
 import { APPROVE, HOLD_MS, inside, REJECT } from "../core/card";
 import { closePanel, get, live, openPanel, patchPanel, pending, set, top, type Item, type Menu, type PanelName, type PanelState } from "./store";
 
@@ -12,7 +13,8 @@ type Grab = { kind: "panel"; name: PanelName; dx: number; dy: number } | { kind:
 
 /** The menu runs around the pinch like the one in the reference recording. */
 export const RADIAL = { rx: 205, ry: 138, dead: 62 };
-export const MENU: PanelName[] = ["system", "apps", "windows", "files", "projects", "controls", "conversation", "activity", "tracking", "clock"];
+if (typeof window !== "undefined" && narrow()) Object.assign(RADIAL, { rx: 118, ry: 150, dead: 50 });
+export const MENU: PanelName[] = (["system", "apps", "windows", "files", "projects", "controls", "conversation", "activity", "tracking", "clock"] as PanelName[]).filter((n) => !phone || phone.panels.includes(n));
 export const slot = (i: number) => { const a = (i / MENU.length) * Math.PI * 2 - Math.PI / 2; return { x: Math.cos(a) * RADIAL.rx, y: Math.sin(a) * RADIAL.ry }; };
 export function hotSlot(dx: number, dy: number) { if (Math.hypot(dx, dy) < RADIAL.dead) return -1; let best = -1, d = 1e9; MENU.forEach((_, i) => { const s = slot(i), k = Math.hypot(dx - s.x, dy - s.y); if (k < d) { d = k; best = i; } }); return d < 95 ? best : -1; }
 

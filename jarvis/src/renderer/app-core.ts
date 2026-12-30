@@ -1,17 +1,19 @@
 // Connects the desktop process, the sensors and the interface state.
 import { calibrate } from "../core/filter";
 import type { UiCommand } from "../core/intents";
-import type { Overlay } from "../core/ipc";
+import type { MicPort, Overlay, VoicePort } from "../core/ipc";
 import type { Settings } from "../core/settings";
 import { Interaction } from "./interact";
 import { Camera } from "./sensors/camera";
+import { narrow, phone } from "./device";
 import { Mic } from "./sensors/mic";
 import { Voice } from "./sensors/voice";
-import { closePanel, get, live, openPanel, pending, putExec, set, type PanelName } from "./store";
+import { closePanel, get, live, openPanel, PANELS, pending, putExec, set, type PanelName } from "./store";
 
 const J = window.jarvis;
 export const ui = new Interaction({ pointer: (p) => J.pointer(p), clear: () => clearDesk(), holo: () => void openHolo(), size: () => ({ w: innerWidth, h: innerHeight }) });
-export const voice = new Voice(() => get().settings!.voice, (on) => { J.speaking(on); set({ speaking: on }); });
+const spoken = [() => get().settings!.voice, (on: boolean) => { J.speaking(on); set({ speaking: on }); }] as const;
+export const voice: VoicePort = phone?.voice?.(...spoken) ?? new Voice(...spoken);
 
 export const camera = new Camera((m) => {
   if (m.t === "hands") { live.at = performance.now(); live.latencyMs = live.latencyMs * 0.9 + (performance.timeOrigin + live.at - m.at) * 0.1; ui.frame(m.hands, m.aspect, performance.now()); if (get().hidden) { ui.moveDesktop(); sendOverlay(); } }
@@ -19,13 +21,13 @@ export const camera = new Camera((m) => {
   else if (m.t === "ready") set({ camera: "on" });
   else if (m.t === "error") stopCamera(`Hand tracking stopped: ${m.message}`);
 }, (why) => stopCamera(why));
-export const mic = new Mic((s) => J.audio(s), (why) => stopMic(why));
+export const mic: MicPort = phone?.mic?.((why) => stopMic(why)) ?? new Mic((s) => J.audio(s), (why) => stopMic(why));
 live.micLevel = () => mic.level;
 // Development builds only: the desktop process never loads "#test" in a packaged app.
-if (location.hash === "#test") (window as unknown as { __t: object }).__t = { ui, live, get };
+if (location.hash === "#test" && !phone || import.meta.env.MODE === "e2e") (window as unknown as { __t: object }).__t = { ui, live, get };
 
 const sync = () => J.sensors({ camera: !!camera.stream, mic: mic.on });
-const why = (e: unknown, dev: string) => { const n = (e as DOMException)?.name; return n === "NotAllowedError" ? `Windows is blocking the ${dev}. Allow it in Settings > Privacy & security.` : n === "NotFoundError" ? `No ${dev} was found.` : n === "NotReadableError" ? `The ${dev} is in use by another program.` : e instanceof Error ? e.message : String(e); };
+const why = (e: unknown, dev: string) => { const n = (e as DOMException)?.name; return n === "NotAllowedError" ? (phone?.kind === "android" ? `Android is blocking the ${dev}. Allow it in Settings > Apps > Orion JARVIS > Permissions.` : phone ? `The ${dev} is blocked. Allow it for this site in your browser, then try again.` : `Windows is blocking the ${dev}. Allow it in Settings > Privacy & security.`) : n === "NotFoundError" ? `No ${dev} was found.` : n === "NotReadableError" ? `The ${dev} is in use by another ${phone ? "app" : "program"}.` : e instanceof Error ? e.message : String(e); };
 export async function startCamera(): Promise<string | null> {
   if (camera.stream) return null; set((s) => ({ camera: "starting", sensorError: { ...s.sensorError, camera: "" } }));
   try { await camera.start(get().settings!.camera); sync(); return null; } catch (e) { const m = why(e, "camera"); stopCamera(m); return m; }
@@ -49,7 +51,7 @@ export function clearDesk() { if (get().panels.length) set((s) => ({ panels: [],
 export async function openHolo(): Promise<string | null> {
   if (get().view === "holo") return null;
   set((s) => ({ view: "holo", settingsOpen: false, ripple: s.ripple + 1 }));
-  if (!get().panels.length) { openPanel("system", { x: 0.17, y: 0.33 }); openPanel("clock", { x: 0.83, y: 0.22 }); }
+  if (!get().panels.length) { if (narrow()) openPanel("clock", { x: 0.5, y: 0.3 }); else { openPanel("system", { x: 0.17, y: 0.33 }); openPanel("clock", { x: 0.83, y: 0.22 }); } }
   return get().settings!.camera.allowed ? startCamera() : "The holo desk is open, but the camera isn't allowed yet, so I can't see your hands.";
 }
 export function closeHolo() { set({ view: "hud", menus: {}, drag: null }); if (!get().settings!.camera.autoStart) stopCamera(); }
@@ -61,6 +63,7 @@ async function command(c: UiCommand): Promise<string | null> {
     case "camera": if (!c.on) { stopCamera(); return "Camera off."; } if (!s.settings!.camera.allowed) return "You haven't allowed the camera yet. You can allow it in settings."; return (await startCamera()) ?? "Camera on.";
     case "mic": if (!c.on) { stopMic(); return "Microphone off. Use the screen to turn it back on."; } return (await startMic()) ?? "Microphone on.";
     case "panel": { const n = ({ performance: "system", processes: "system", applications: "apps", launcher: "apps", history: "activity", audit: "activity", voice: "conversation", chat: "conversation", camera: "tracking", media: "controls" } as Record<string, PanelName>)[c.name] ?? (c.name as PanelName);
+      if (phone && !PANELS.some((x) => x.name === n)) return "There's nothing like that to show on a phone. That one is for the Windows version.";
       if (n === "settings" && s.view !== "holo") { set({ settingsOpen: c.open }); return c.open ? "Settings are open." : null; }
       if (!c.open) { closePanel(n); return null; } if (s.view !== "holo") await openHolo(); openPanel(n); return null; }
     case "clear": clearDesk(); return null;

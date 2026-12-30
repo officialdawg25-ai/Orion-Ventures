@@ -125,10 +125,59 @@ const RULES: Rule[] = [
   [/^(?:open|launch|start|run|bring up|fire up)(?: up)? (.+)$/, (m) => (/^(?:my |the |a )?(?:web )?browser$/.test(m[1]) ? T("web.open_browser") : T("app.launch", { name: app(m[1]) }))],
 ];
 
+// ---- phone only: things a computer has no use for, or that mean something else on a phone
+/** "one and a half hours", "ninety seconds", "half an hour", "1 hour and 20 minutes" -> seconds */
+export function seconds(s: string): number | null {
+  let total = 0, found = false;
+  for (const m of s.matchAll(/(.*?)\b(hours?|minutes?|mins?|seconds?|secs?)\b(?:(?= and a half)( and a half))?/g)) {
+    let before = m[1], n: number | null = 0;
+    if (/\bhalf an?\s*$/.test(before)) n = 0.5;
+    else { const half = / and a half\s*$/.test(before); if (half) before = before.replace(/ and a half\s*$/, ""); n = numberIn(before) ?? (/\b(?:an?|one)\s*$/.test(before) ? 1 : null); if (n !== null && half) n += 0.5; }
+    if (n === null) return null; if (m[3]) n += 0.5;
+    total += n * (m[2][0] === "h" ? 3600 : m[2][0] === "m" ? 60 : 1); found = true;
+  }
+  return found && total >= 1 ? Math.round(total) : null;
+}
+/** "7:30 am", "half past six", "quarter to eight tonight", "nineteen hundred" -> the next time the clock shows it. */
+export function clockTime(s: string, now = new Date()): { hour: number; minute: number } | null {
+  const pm = /\bp\.?\s?m\b|\b(?:evening|afternoon|tonight)\b/.test(s), am = /\ba\.?\s?m\b|\bmorning\b/.test(s); let h: number, m = 0;
+  if (/\bnoon\b|\bmidday\b/.test(s)) return { hour: 12, minute: 0 }; if (/\bmidnight\b/.test(s)) return { hour: 0, minute: 0 };
+  const rel = s.match(/\b(half|quarter|[a-z]+(?:[ -][a-z]+)?|\d{1,2})(?: minutes?)? (past|to) ([a-z]+|\d{1,2})\b/), d = s.match(/\b(\d{1,2})[:. ]?(\d{2})\b/);
+  if (rel && (NUM[rel[3]] ?? Number(rel[3])) >= 0) {
+    const n = rel[1] === "half" ? 30 : rel[1] === "quarter" ? 15 : numberIn(rel[1]); if (n === null) return null;
+    h = NUM[rel[3]] ?? Number(rel[3]); m = n; if (rel[2] === "to") { h = h === 1 ? 12 : h - 1; m = 60 - n; }
+  } else if (d) { h = Number(d[1]); m = Number(d[2]); }
+  else {
+    const w = s.split(/[\s-]+/).map((x) => (/^\d{1,2}$/.test(x) ? Number(x) : /^(?:oh|o)$/.test(x) ? 0 : x === "hundred" || x === "half" ? undefined : NUM[x])).filter((x): x is number => x !== undefined && x < 60);
+    if (!w.length) return null; h = w[0]; let r = w.slice(1); if (h === 20 && r.length && r[0] > 0 && r[0] < 4) { h += r[0]; r = r.slice(1); } m = r.reduce((a, b) => a + b, 0);
+  }
+  if (h > 23 || m > 59) return null;
+  if (h > 12 || h === 0) return { hour: h, minute: m };
+  if (pm) return { hour: h === 12 ? 12 : h + 12, minute: m }; if (am) return { hour: h % 12, minute: m };
+  // Nothing said morning or evening: whichever comes first.
+  const t = now.getHours() * 60 + now.getMinutes(), a = (h % 12) * 60 + m, wait = (x: number) => (x - t + 1440) % 1440 || 1440;
+  return wait(a) <= wait(a + 720) ? { hour: h % 12, minute: m } : { hour: (h % 12) + 12, minute: m };
+}
+const PAGES = "wi-?fi|bluetooth|sound|display|battery|location|airplane mode|flight mode|aeroplane mode|mobile data|storage|security|apps?|date|language";
+const PHONE: Rule[] = [
+  [/^search(?: for)? (?!.*\b(?:files?|documents?|folders?)\b)(?!(?:the web|online|google|the internet)\b)(.+)$/, (m) => T("web.search", { query: m[1] })],
+  [/\b(?:flash ?light|torch)\b/, (_m, s) => T("torch.set", { on: !/\b(?:off|stop|disable|kill)\b/.test(s) })],
+  [/\b(?:timer|count ?down)\b/, (_m, s) => { const n = seconds(s); return n === null ? null : T("timer.set", { seconds: n }); }],
+  [/^(?:remind|wake) me(?: up)? in (.+)$/, (m) => { const n = seconds(m[1]); return n === null ? null : T("timer.set", { seconds: n }); }],
+  [/\balarm\b|^wake me(?: up)? at\b/, (_m, s) => { const n = / in \b/.test(s) ? seconds(s) : null; if (n !== null) return T("timer.set", { seconds: n }); const c = clockTime(s.replace(/^.*?\b(?:for|at)\b/, "")); return c && T("alarm.set", c); }],
+  [new RegExp(`^(?:turn|switch) (?:on|off)(?: (?:the|my))? (${PAGES})$|^(?:turn|switch)(?: (?:the|my))? (${PAGES}) (?:on|off)$`), (m) => T("settings.open", { page: page(m[1] ?? m[2]) })],
+  [new RegExp(`^(?:open|show|go to)(?: (?:the|my|me))*(?: phone)? (${PAGES}) settings$`), (m) => T("settings.open", { page: page(m[1]) })],
+  [/^(?:open|show)(?: (?:the|my))? (?:phone|android|system|device) settings$/, () => T("settings.open", { page: "all" })],
+  [/\b(?:what happened to|what's wrong with|diagnose|check|how is|how's)\b.*\bphone\b/, () => T("system.status")],
+  [/^lock(?: (?:the|my|this))?(?: phone)?$/, () => T("power.lock")],
+  [/^(?:shut down|power off|turn off|restart|reboot)(?: (?:the|my|this))? phone$/, () => T("power.shutdown")],
+];
+const page = (s: string) => (/wi/.test(s) ? "wifi" : /air|flight|aero/.test(s) ? "airplane" : /mobile/.test(s) ? "data" : s.replace(/^app$/, "apps"));
+
 const APPROVE = /^(?:(?:yes|yeah|yep|sure|okay|ok|alright|correct|affirmative)\b.*|(?:do it|go ahead|go for it|approve(?:d)?|confirm(?:ed)?|proceed|start it|just go ahead|print it|make it so|please do|absolutely)\b.*)$/;
 const REJECT = /^(?:(?:no|nope|nah|negative)\b.*|(?:cancel|stop|don't|do not|abort|reject|deny|never ?mind|forget it|leave it)\b.*)$/;
 
-export function parse(text: string, opts: { pending?: boolean } = {}): Parsed {
+export function parse(text: string, opts: { pending?: boolean; phone?: boolean } = {}): Parsed {
   const raw = text.toLowerCase().replace(/[.,!?]+/g, " ").replace(/\s+/g, " ").trim();
   const s = clean(text);
   if (!s && !raw) return { kind: "greeting" };
@@ -138,10 +187,12 @@ export function parse(text: string, opts: { pending?: boolean } = {}): Parsed {
     if (APPROVE.test(raw) || APPROVE.test(s)) return { kind: "approve", text: s };
   }
   if (/^(?:stop|quiet|be quiet|silence|shush|enough|stop talking|shut up|cancel|never ?mind)$/.test(s)) return { kind: "stop" };
-  const one = single(s);
+  const single = (x: string) => (opts.phone && find(x, PHONE)) || find(x, RULES), one = single(s);
   // Several commands in one breath: only when every part is understood.
   const parts = s.split(/\s*(?:\band then\b|\bthen\b|\band\b|\bafter that\b)\s*/).map(clean).filter(Boolean);
-  if (parts.length > 1 && parts.length <= 4) {
+  // "one hour and twenty minutes" is one length of time, not two commands.
+  const length = !!one && "tool" in one && one.tool === "timer.set" && parts.slice(1).some((x) => /^[\w -]*\b(?:half|hours?|minutes?|mins?|seconds?|secs?)$/.test(x) && !find(x, PHONE));
+  if (parts.length > 1 && parts.length <= 4 && !length) {
     // "open Chrome and Spotify": the second part borrows the verb.
     let verb = "";
     const rs = parts.map((p) => { const v = p.match(/^(open|launch|start|close|quit)\b/)?.[1]; if (v) { verb = v; return single(p); } return single(p) ?? (verb ? single(`${verb} ${p}`) : null); });
@@ -150,7 +201,7 @@ export function parse(text: string, opts: { pending?: boolean } = {}): Parsed {
   if (one) return "tool" in one ? { kind: "tools", intents: [one] } : one;
   return { kind: "unknown", text: text.trim() };
 }
-function single(s: string): Intent | Parsed | null {
-  for (const [re, f] of RULES) { const m = s.match(re); if (m) { const r = f(m, s); if (r) return r; } }
+function find(s: string, rules: Rule[]): Intent | Parsed | null {
+  for (const [re, f] of rules) { const m = s.match(re); if (m) { const r = f(m, s); if (r) return r; } }
   return null;
 }

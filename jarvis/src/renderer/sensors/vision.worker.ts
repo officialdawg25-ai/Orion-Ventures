@@ -2,9 +2,9 @@
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import type { RawHand } from "../../core/hand";
 
-export type VisionIn = { t: "start"; stream: ReadableStream<VideoFrame>; delegate: "auto" | "GPU" | "CPU"; maxFps: number; presence: boolean } | { t: "stop" } | { t: "config"; maxFps: number; presence: boolean };
+export type VisionIn = { t: "start"; stream: ReadableStream<VideoFrame> | null; delegate: "auto" | "GPU" | "CPU"; maxFps: number; presence: boolean } | { t: "frame"; b: ImageBitmap } | { t: "stop" } | { t: "config"; maxFps: number; presence: boolean };
 export type VisionOut =
-  | { t: "ready"; delegate: "GPU" | "CPU"; ms: number } | { t: "error"; message: string }
+  | { t: "next" } | { t: "ready"; delegate: "GPU" | "CPU"; ms: number } | { t: "error"; message: string }
   | { t: "hands"; hands: RawHand[]; aspect: number; at: number; inferMs: number }
   | { t: "stats"; fps: number; inferMs: number; dark: boolean; motion: number; delegate: "GPU" | "CPU" };
 const post = (m: VisionOut) => (self as unknown as Worker).postMessage(m);
@@ -14,7 +14,7 @@ let maxFps = 30, presence = false, run = 0;
 const small = new OffscreenCanvas(32, 24), sctx = small.getContext("2d", { willReadFrequently: true })!; let prev: Uint8ClampedArray | null = null;
 
 async function load(d: "GPU" | "CPU") {
-  const base = new URL("/vision/", self.location.origin === "null" ? self.location.href : self.location.origin).href;
+  const base = new URL("../vision/", self.location.href).href; // this file is served from assets/
   const files = await FilesetResolver.forVisionTasks(`${base}wasm`, true);
   const l = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${base}hand_landmarker.task`, delegate: d }, canvas: new OffscreenCanvas(1, 1), runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   // The first run compiles shaders and can fail on weak drivers. Better to find out here than on a real frame.
@@ -35,15 +35,19 @@ async function ensure(d: typeof want) {
 
 /** Without a graphics card, copying a large picture into the model costs more than the model itself. The model looks at far fewer pixels anyway. */
 const fit = new OffscreenCanvas(2, 2), fctx = fit.getContext("2d", { alpha: false, willReadFrequently: true })!;
-function shrink(f: VideoFrame, w: number, h: number) { const k = Math.min(1, 480 / w), W = Math.round(w * k), H = Math.round(h * k); if (fit.width !== W || fit.height !== H) { fit.width = W; fit.height = H; } fctx.drawImage(f, 0, 0, W, H); return fctx.getImageData(0, 0, W, H); }
-function look(f: VideoFrame) {
+function shrink(f: Pic, w: number, h: number) { const k = Math.min(1, 480 / w), W = Math.round(w * k), H = Math.round(h * k); if (fit.width !== W || fit.height !== H) { fit.width = W; fit.height = H; } fctx.drawImage(f, 0, 0, W, H); return fctx.getImageData(0, 0, W, H); }
+function look(f: Pic) {
   sctx.drawImage(f, 0, 0, 32, 24); const d = sctx.getImageData(0, 0, 32, 24).data; let lum = 0, diff = 0; const g = new Uint8ClampedArray(768);
   for (let i = 0; i < 768; i++) { g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11; lum += g[i]; if (prev && Math.abs(g[i] - prev[i]) > 18) diff++; }
   prev = g; return { lum: lum / 768, motion: diff / 768 };
 }
 
-async function loop(stream: ReadableStream<VideoFrame>, id: number) {
-  const r = stream.getReader(); let last = 0, lastHand = performance.now(), ts = 2, infer = 20, n = 0, since = performance.now(), looked = 0, dark = false, motion = 0, fails = 0;
+type Pic = VideoFrame | ImageBitmap; type Source = { read(): Promise<{ done: boolean; value?: Pic }>; cancel(): Promise<void> };
+/** Pictures sent one by one from the page. The next is asked for only when this one is finished with. */
+let give: ((b: ImageBitmap | null) => void) | null = null, first: ImageBitmap | null = null;
+const posted = (): Source => ({ read: () => { if (first) { const b = first; first = null; return Promise.resolve({ done: false, value: b }); } post({ t: "next" }); return new Promise((res) => { give = (b) => { give = null; res(b ? { done: false, value: b } : { done: true }); }; }); }, cancel: async () => {} });
+async function loop(r: Source, id: number) {
+  let last = 0, lastHand = performance.now(), ts = 2, infer = 20, n = 0, since = performance.now(), looked = 0, dark = false, motion = 0, fails = 0;
   try {
     for (;;) {
       const { done, value: f } = await r.read(); if (done || !f) break;
@@ -55,7 +59,7 @@ async function loop(stream: ReadableStream<VideoFrame>, id: number) {
       last = now;
       try {
         if (now - looked > 500) { const m = look(f); dark = m.lum < 34; motion = presence ? m.motion : 0; looked = now; }
-        const w = f.displayWidth, h = f.displayHeight; ts = Math.max(ts + 1, Math.round(now));
+        const w = "displayWidth" in f ? f.displayWidth : f.width, h = "displayHeight" in f ? f.displayHeight : f.height; ts = Math.max(ts + 1, Math.round(now));
         const res = lm!.detectForVideo(delegate === "CPU" ? shrink(f, w, h) : (f as unknown as HTMLVideoElement), ts); fails = 0;
         const ms = performance.now() - now; infer = infer * 0.9 + ms * 0.1; n++;
         const hands: RawHand[] = res.landmarks.map((im, i) => ({
@@ -72,7 +76,8 @@ async function loop(stream: ReadableStream<VideoFrame>, id: number) {
 
 let loading: Promise<void> = Promise.resolve();
 self.onmessage = async ({ data: m }: MessageEvent<VisionIn>) => {
-  if (m.t === "stop") { run++; prev = null; return; }
+  if (m.t === "frame") { if (give) give(m.b); else { first?.close(); first = m.b; } return; }
+  if (m.t === "stop") { run++; prev = null; first?.close(); first = null; give?.(null); return; }
   maxFps = m.maxFps; presence = m.presence; if (m.t === "config") return;
-  const id = ++run; try { loading = loading.catch(() => {}).then(() => (id === run ? ensure(m.delegate) : undefined)); await loading; if (id === run) void loop(m.stream, id); else void m.stream.cancel(); } catch (e) { if (id === run) post({ t: "error", message: e instanceof Error ? e.message : String(e) }); }
+  const id = ++run; try { loading = loading.catch(() => {}).then(() => (id === run ? ensure(m.delegate) : undefined)); await loading; if (id === run) void loop(m.stream ? (m.stream.getReader() as unknown as Source) : posted(), id); else void m.stream?.cancel(); } catch (e) { if (id === run) post({ t: "error", message: e instanceof Error ? e.message : String(e) }); }
 };

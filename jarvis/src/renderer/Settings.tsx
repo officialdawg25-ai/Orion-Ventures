@@ -3,9 +3,10 @@ import { ACTIONS, DEFAULT_GESTURES, GESTURES, type GestureName } from "../core/g
 import { DEFAULT_REGION } from "../core/filter";
 import type { Settings as S } from "../core/settings";
 import { save, voice } from "./app-core";
+import { here, phone } from "./device";
 import { set, useStore } from "./store";
 
-const J = window.jarvis;
+const J = window.jarvis, web = phone?.kind === "web";
 const G: Record<GestureName, string> = { palm_hold: "Hold an open palm", fist_hold: "Hold a fist", pinch: "Pinch", double_pinch: "Pinch twice", two_scroll: "Move two fingers", three_adjust: "Move three fingers up or down", three_swipe_left: "Swipe three fingers left", three_swipe_right: "Swipe three fingers right", thumb_up_hold: "Hold a thumb up", thumb_down_hold: "Hold a thumb down" };
 const A: Record<string, string> = { engage: "Start hand control", pause: "Pause hand control", select: "Select", confirm: "Approve a request", scroll: "Scroll", volume: "Change volume", window_prev: "Previous window or panel", window_next: "Next window or panel", approve: "Approve a request", reject: "Reject a request", menu: "Clear the desk", none: "Nothing" };
 /** Pinching must stay a selection, and scrolling only makes sense for a movement. */
@@ -28,21 +29,21 @@ export function Settings() {
   const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   return <div className="settings">
     <h3>Voice</h3>
-    <Check label="Listen when the app starts" v={s.voice.listenOnStart} on={(v) => up("voice", { listenOnStart: v, ...(v ? { allowed: true } : {}) })} />
-    <Row label="Microphone">{pick("audioinput", s.voice.deviceId, (d) => up("voice", { deviceId: d }))}</Row>
-    <Range label="Wake word sensitivity" help="Lower it if “Jarvis” is heard when nobody said it." v={s.voice.wakeSensitivity} min={0} max={1} on={(v) => up("voice", { wakeSensitivity: v })} />
-    <Range label="Keep listening after a reply" v={s.voice.followUpMs} min={0} max={20000} step={500} show={sec} on={(v) => up("voice", { followUpMs: v })} />
+    {!web && <Check label="Listen when the app starts" v={s.voice.listenOnStart} on={(v) => up("voice", { listenOnStart: v, ...(v ? { allowed: true } : {}) })} />}
+    {!phone && <Row label="Microphone">{pick("audioinput", s.voice.deviceId, (d) => up("voice", { deviceId: d }))}</Row>}
+    {!web && <><Range label="Wake word sensitivity" help="Lower it if “Jarvis” is heard when nobody said it." v={s.voice.wakeSensitivity} min={0} max={1} on={(v) => up("voice", { wakeSensitivity: v })} />
+    <Range label="Keep listening after a reply" v={s.voice.followUpMs} min={0} max={20000} step={500} show={sec} on={(v) => up("voice", { followUpMs: v })} /></>}
     <Check label="Speak replies" v={s.voice.speak} on={(v) => up("voice", { speak: v })} />
     <Row label="Voice"><select value={s.voice.voiceName} onChange={(e) => up("voice", { voiceName: e.target.value })}><option value="">Automatic</option>{voice.voices().map((v) => <option key={v.name}>{v.name}</option>)}</select></Row>
     <Row label="Address me as"><input defaultValue={s.voice.honorific} maxLength={20} placeholder="Nothing" onBlur={(e) => e.target.value !== s.voice.honorific && up("voice", { honorific: e.target.value.trim() })} /></Row>
-    <h3>Clapping</h3>
+    {!web && <><h3>Clapping</h3>
     <Check label="Clap to activate" help="Opens the assistant. On the holo desk, clears it." v={s.clap.enabled} on={(v) => up("clap", { enabled: v })} />
     <Row label="Pattern"><select value={s.clap.count} onChange={(e) => up("clap", { count: Number(e.target.value) as 1 | 2 | 3 })}><option value={1}>One clap</option><option value={2}>Two claps</option><option value={3}>Three claps</option></select></Row>
-    <Range label="Clap sensitivity" v={s.clap.sensitivity} min={0} max={1} on={(v) => up("clap", { sensitivity: v })} />
+    <Range label="Clap sensitivity" v={s.clap.sensitivity} min={0} max={1} on={(v) => up("clap", { sensitivity: v })} /></>}
     <h3>Camera and hands</h3>
     <Check label="Turn on when the app starts" v={s.camera.autoStart} on={(v) => up("camera", { autoStart: v, ...(v ? { allowed: true } : {}) })} />
-    <Row label="Camera">{pick("videoinput", s.camera.deviceId, (d) => up("camera", { deviceId: d }))}</Row>
-    <Row label="Track hands with"><select value={s.camera.delegate} onChange={(e) => up("camera", { delegate: e.target.value as "auto" })}><option value="auto">Automatic</option><option value="GPU">Graphics card</option><option value="CPU">Processor</option></select></Row>
+    {!phone && <Row label="Camera">{pick("videoinput", s.camera.deviceId, (d) => up("camera", { deviceId: d }))}</Row>}
+    <Row label="Track hands with"><select value={s.camera.delegate} onChange={(e) => up("camera", { delegate: e.target.value as "auto" })}><option value="auto">Automatic</option><option value="GPU">{phone ? "Graphics chip" : "Graphics card"}</option><option value="CPU">Processor</option></select></Row>
     <Range label="Frames a second" v={s.camera.maxFps} min={10} max={60} step={5} show={(n) => String(n)} on={(v) => up("camera", { maxFps: v })} />
     <Range label="Darken the camera picture" v={s.camera.mirrorDim} min={0} max={1} on={(v) => up("camera", { mirrorDim: v })} />
     <Check label="Notice when nobody is there" help="Uses movement only. It cannot recognise anyone." v={s.camera.presence} on={(v) => up("camera", { presence: v })} />
@@ -56,23 +57,23 @@ export function Settings() {
     <div className="buttons"><button disabled={cam !== "on"} onClick={() => set({ calibrating: true })}>Calibrate reach</button><button onClick={() => void save({ region: DEFAULT_REGION, gestures: DEFAULT_GESTURES as never })}>Restore defaults</button></div>
     <h3>What each gesture does</h3>
     {GESTURES.map((n) => { const c = choices(n); return <Row key={n} label={G[n]}>{c.length === 1 ? <em>{A[c[0]]}</em> : <select value={g.map[n]} onChange={(e) => up("gestures", { map: { ...g.map, [n]: e.target.value } } as never)}>{c.map((a) => <option key={a} value={a}>{A[a]}</option>)}</select>}</Row>; })}
-    <h3>AI conversation</h3><AiKey ready={boot?.aiReady ?? false} can={boot?.canStoreKey ?? false} />
-    <Check label="Use AI for open questions" help="What you say, and the results of actions, are then sent to Anthropic. Everyday commands stay on this computer." v={s.ai.enabled} on={(v) => up("ai", { enabled: v })} />
-    <Row label="Thinking"><select value={s.ai.effort} onChange={(e) => up("ai", { effort: e.target.value as "low" })}><option value="low">Quick</option><option value="medium">Balanced</option><option value="high">Thorough</option></select></Row>
-    <h3>Projects and workspaces</h3>
+    {web ? <><h3>AI conversation</h3><p>Not offered in a browser, because a web page can't keep a key safe. The Android and Windows apps can.</p></> : <><h3>AI conversation</h3><AiKey ready={boot?.aiReady ?? false} can={boot?.canStoreKey ?? false} />
+    <Check label="Use AI for open questions" help={`What you say, and the results of actions, are then sent to Anthropic. Everyday commands stay on this ${here}.`} v={s.ai.enabled} on={(v) => up("ai", { enabled: v })} />
+    <Row label="Thinking"><select value={s.ai.effort} onChange={(e) => up("ai", { effort: e.target.value as "low" })}><option value="low">Quick</option><option value="medium">Balanced</option><option value="high">Thorough</option></select></Row></>}
+    {!phone && <><h3>Projects and workspaces</h3>
     <ul className="rows">{s.projectRoots.map((p) => <li key={p}><span>{p}</span><button className="quiet" onClick={() => void save({ projectRoots: s.projectRoots.filter((x) => x !== p) })}>Remove</button></li>)}</ul>
     <div className="buttons"><button onClick={() => void J.pickFolder().then((p) => { if (p) void save({ projectRoots: [...new Set([...s.projectRoots, p])] }); })}>Add a project folder</button></div>
     <Row label="GitHub account name"><input defaultValue={s.githubOwner} pattern="[A-Za-z0-9-]*" onBlur={(e) => e.target.validity.valid && e.target.value !== s.githubOwner && void save({ githubOwner: e.target.value })} /></Row>
     <Workspaces />
     <h3>Start-up</h3>
-    <Check label="Start with Windows, in the background" v={s.desktop.openAtLogin} on={(v) => up("desktop", { openAtLogin: v })} />
+    <Check label="Start with Windows, in the background" v={s.desktop.openAtLogin} on={(v) => up("desktop", { openAtLogin: v })} /></>}
   </div>;
 }
 function AiKey({ ready, can }: { ready: boolean; can: boolean }) {
   const [k, setK] = useState(""), [on, setOn] = useState(ready), [msg, setMsg] = useState("");
   const go = async (v: string | null) => { const r = await J.setAiKey(v); setMsg(r.message); if (r.ok) { setOn(v !== null); setK(""); } };
   if (on) return <div className="row"><span>Claude API key<small role="status">{msg || "Saved, encrypted. It is never shown again."}</small></span><button onClick={() => void go(null)}>Remove key</button></div>;
-  return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>Claude API key<small role="status">{msg || (can ? "Stored encrypted by Windows, outside this screen." : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label="Claude API key" value={k} onChange={(e) => setK(e.target.value)} /><button disabled={!can || !k}>Save key</button></form>;
+  return <form className="row" onSubmit={(e) => { e.preventDefault(); void go(k); }}><span>Claude API key<small role="status">{msg || (can ? `Stored encrypted by ${phone ? "Android" : "Windows"}, outside this screen.` : "This computer can't encrypt keys, so one can't be saved.")}</small></span><input type="password" autoComplete="off" aria-label="Claude API key" value={k} onChange={(e) => setK(e.target.value)} /><button disabled={!can || !k}>Save key</button></form>;
 }
 function Workspaces() {
   const s = useStore((x) => x.settings)!, [n, setN] = useState(""), [apps, setApps] = useState(""), [pr, setPr] = useState(""); const list = (t: string) => t.split(",").map((x) => x.trim()).filter(Boolean);
