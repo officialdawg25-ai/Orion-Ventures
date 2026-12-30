@@ -95,7 +95,9 @@ function Core() {
 /** The last few seconds of real microphone level. Flat when the microphone is off. */
 function Wave() {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { const c = ref.current!, g = c.getContext("2d")!, h = new Float32Array(90); let i = 0; const t = setInterval(() => { if (get().hidden) return; h[i++ % 90] = live.micLevel(); const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2); g.fillStyle = get().mic === "on" ? "#5cc8f5" : "#2a3947"; for (let k = 0; k < 90; k++) { const v = Math.max(0.03, h[(i + k) % 90]) * H; g.globalAlpha = 0.25 + (0.75 * k) / 90; g.fillRect((k * W) / 90, (H - v) / 2, W / 90 - 3, v); } }, 50); return () => clearInterval(t); }, []);
+  useEffect(() => { const c = ref.current!, g = c.getContext("2d")!, h = new Float32Array(90); let i = 0, still = 0; const t = setInterval(() => { if (get().hidden) return; const v = (h[i++ % 90] = live.micLevel()), on = get().mic === "on";
+    still = v || on ? 0 : still + 1; if (still > 90 && still % 40) return; // a flat line needs no redrawing, only a look every two seconds in case its size changed
+    const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2); g.fillStyle = get().mic === "on" ? "#5cc8f5" : "#2a3947"; for (let k = 0; k < 90; k++) { const v = Math.max(0.03, h[(i + k) % 90]) * H; g.globalAlpha = 0.25 + (0.75 * k) / 90; g.fillRect((k * W) / 90, (H - v) / 2, W / 90 - 3, v); } }, 50); return () => clearInterval(t); }, []);
   return <canvas className="wave" ref={ref} aria-hidden />;
 }
 

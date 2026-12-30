@@ -28,8 +28,9 @@ it("rests when nobody uses it, and starts again when asked", async () => {
 }, 90000);
 it("lets the processor sleep when nobody touches it, and moves again at a touch", async () => {
   const { c, p } = await open({ settings: ready }); await hud(p); const drawn = () => p.evaluate(async () => { const f = WebGL2RenderingContext.prototype, o = f.clear; let n = 0; f.clear = function (m) { n++; o.call(this, m); }; await new Promise((r) => setTimeout(r, 3000)); f.clear = o; return n / 3; });
-  await p.locator(".hud").click({ position: { x: 5, y: 5 } }); const busy = await drawn(); await sleep(20000); const rest = await drawn(); await p.locator(".hud").click({ position: { x: 5, y: 5 } }); await sleep(500); const again = await drawn();
-  process.stderr.write(`PICTURES a second: in use ${busy.toFixed(1)}, unused ${rest.toFixed(1)}, touched ${again.toFixed(1)}\n`); expect(rest).toBeLessThan(3); expect(rest).toBeGreaterThan(0); expect(again).toBeGreaterThan(rest * 2); await c.close();
+  await p.locator(".hud").click({ position: { x: 5, y: 5 } }); const busy = await drawn(); await sleep(20000); const rest = await drawn();
+  const cdp = await c.newCDPSession(p); await cdp.send("Performance.enable"); const work = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "RecalcStyleCount")!.value, w0 = await work(); await sleep(5000); const changes = ((await work()) - w0) / 5; await p.locator(".hud").click({ position: { x: 5, y: 5 } }); await sleep(500); const again = await drawn();
+  process.stderr.write(`PICTURES a second: in use ${busy.toFixed(1)}, unused ${rest.toFixed(1)}, touched ${again.toFixed(1)}; page updates a second when unused: ${changes.toFixed(1)}\n`); expect(changes).toBeLessThan(6); expect(rest).toBeLessThan(3); expect(rest).toBeGreaterThan(0); expect(again).toBeGreaterThan(rest * 2); await c.close();
 }, 90000);
 describe("first visit on a phone", () => {
   it("checks itself, asks before using anything, and fits the screen", async () => {
