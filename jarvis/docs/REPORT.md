@@ -77,13 +77,13 @@ The dim-room hand in the reference video was also run through the camera path lo
 |---|---|---|
 | Waiting | 0.65 GB | 0.1 core |
 | Listening | 0.68 GB | 0.2 core |
-| Tracking hands | 1.3 GB | 1.5 cores |
+| Tracking hands | 1.3 to 1.4 GB | 1.5 cores |
 
 - Hand tracking ran at 6 to 7 frames a second, about 0.1 s from frame to cursor. Almost all of that is software-emulated graphics. Speed on a normal PC has not been measured.
 - Speech is recognised in about 0.1 s, after 0.5 s of silence that marks the end of a sentence.
 - **Light and camera position:** the hand photographs were darkened with noise, washed out, tinted by a warm lamp, and tilted and shrunk. Every tested pose was recognised in all four. Both hands together were seen much less often in the dim and tilted pictures (2 and 6 of about 175 looks, against about 50 in good light).
 - **Voice:** commands were obeyed at an eighth of normal loudness and when loud enough to distort. A sentence that broke off did nothing. Its own voice did not trigger it, and speaking its name over it silenced it.
-@SOAK@
+- **One hour without a break:** camera, microphone and 784 commands. Memory went from 1372 to 1380 MB, answers took 0.09 s on average and 0.11 s at worst. Tracking ran at 6.5 frames a second on this machine without a graphics chip, and came back after each of the times JARVIS was hidden and reopened.
 - Wake word on 160 synthetic recordings: heard 30 of 32 times in each condition, no false alarm in 128 other sentences.
 
 **Faults found by these tests and fixed:** no speech was ever transcribed inside Electron although the check said "ok"; the camera could not be turned on twice; hand tracking failed without a graphics chip; one hand could count as two; left and right swapped mid-drag; a thumb up was read as a fist; every refusal by GitHub was explained as too many requests; a new search while a delete, move or close was waiting for approval could change what it applied to (present in 0.2.1).
@@ -110,7 +110,7 @@ The dim-room hand in the reference video was also run through the camera path lo
 | Pages of Windows settings | VERIFIED | One page opened on real Windows. The change itself is left to the user |
 | Connected devices | VERIFIED | Against a real Home Assistant with simulated devices |
 | Different light, camera positions and loudness | VERIFIED | Altered photographs and recordings, not a real room |
-| Extended sessions | @SOAKROW@ |
+| Extended sessions | VERIFIED | One hour on a virtual Linux machine. Not a whole day, and not on Windows |
 | Files, projects, scripts, diagnosis | VERIFIED | Opening in the real VS Code is untested: a stand-in was used |
 | GitHub | PARTIAL | Reading issues, pull requests, builds and commits was tried on the real service. Creating an issue and finding a repository by account name were tested against a stand-in only |
 | AI conversation | PARTIAL | Tested against a stand-in server, not the live service |
