@@ -123,7 +123,9 @@ class AppTest {
     @Test fun l_speaks() { val r = arrayOfNulls<String>(1); val s = Speaker(ctx) { _, on -> r[0] = on.toString() }; val n = s.voices().size; note("voices: $n"); assumeTrue("no voice on this system image", n > 0); s.say(7, "At your service.", 1f, ""); until("speech to start") { r[0] == "true" }; until("speech to end") { r[0] == "false" }; s.close() }
     @Test fun m_stopsWhenPutAway() {
         js("[...document.querySelectorAll('.sensor')][1].click()"); until("the microphone", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
-        sh("input keyevent KEYCODE_HOME"); Thread.sleep(1500); assertFalse("still recording", sh("dumpsys audio").substringAfter("RecordActivityMonitor", "").substringBefore("Audio event log").lines().any { "session" in it && ctx.packageName in it && "active" in it }); assertEquals("\"Microphone off\"", js("[...document.querySelectorAll('.sensor')][1].innerText"))
+        until("Android to report recording") { audio.activeRecordingConfigurations.isNotEmpty() }
+        sh("input keyevent KEYCODE_HOME"); until("the recording to end", 5) { audio.activeRecordingConfigurations.isEmpty() }
+        assertEquals("\"Microphone off\"", js("[...document.querySelectorAll('.sensor')][1].innerText")); Thread.sleep(3000); assertTrue("recording came back", audio.activeRecordingConfigurations.isEmpty())
         sh("am start -n ${ctx.packageName}/.MainActivity"); until("the microphone to resume", 30) { js("[...document.querySelectorAll('.sensor')][1].innerText") == "\"Microphone on\"" }
     }
 }

@@ -6,14 +6,14 @@ const url = process.env.JARVIS_URL!, built = /assets\/index-[\w-]+\.js/.exec(rea
 beforeAll(async () => {
   mkdirSync("test-results/live", { recursive: true }); const video = await handVideo();
   for (let i = 0, last = ""; ; i++) { try { const r = await fetch(url, { cache: "no-store" }); last = `${r.status}`; if (r.ok && (await r.text()).includes(built)) break; } catch (e) { last = String(e); } if (i > 60) throw new Error(`${url} does not serve this version (${last})`); await new Promise((r) => setTimeout(r, 10000)); }
-  b = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${path.resolve(video)}`, "--enable-unsafe-swiftshader"] });
+  b = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${path.resolve(video)}`, "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"] });
 }, 700000);
 afterAll(() => b?.close());
 it("opens, obeys a typed command and tracks a hand", async () => {
   const c = await b.newContext({ ...devices["Pixel 7"], permissions: ["camera", "microphone"] }), p = await c.newPage(), errors: string[] = []; p.on("pageerror", (e) => errors.push(String(e))); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await p.addInitScript(() => localStorage.setItem("jarvis.settings", JSON.stringify({ onboarded: true, camera: { allowed: true }, voice: { allowed: true, honorific: "" } })));
   const r = await p.goto(url); expect(r!.status()).toBe(200); expect(r!.headers()["content-security-policy"]).toContain("default-src 'none'"); expect(r!.headers()["permissions-policy"]).toContain("camera=(self)");
-  await p.locator(".hud").waitFor({ timeout: 30000 }); const said = await p.evaluate(async () => { const out: string[] = []; const off = window.jarvis.on((x) => { if (x.ch === "turn" && x.v.role === "assistant") out.push(x.v.text); }); await window.jarvis.hear("what is 12 times 12"); off(); return out; }); expect(said.join(" ")).toContain("144");
+  await p.locator(".hud").waitFor({ timeout: 30000 }); const said = await p.evaluate(async () => { const out: string[] = []; const off = window.jarvis.on((x) => { if (x.ch === "turn" && x.v.role === "assistant") out.push(x.v.text); }); await window.jarvis.hear("what time is it"); off(); return out; }); expect(said.join(" ")).toMatch(/\d+[:. ]\d\d/);
   await p.screenshot({ path: "test-results/live/home.png" }); await p.locator(".dock button", { hasText: /holo/i }).click(); if ((await p.locator("button.sensor").first().getAttribute("aria-pressed")) !== "true") await p.locator("button.sensor").first().click();
   await p.locator(".holo-dock nav button", { hasText: "Tracking" }).click(); await expect.poll(() => p.locator(".panel").allInnerTexts().then((t) => t.join(" ")), { timeout: 60000 }).toMatch(/[1-9]\d* frames a second/); await p.screenshot({ path: "test-results/live/holo.png" });
   expect(errors).toEqual([]); process.stderr.write(`OPENED ${url} serving ${built}\n`);

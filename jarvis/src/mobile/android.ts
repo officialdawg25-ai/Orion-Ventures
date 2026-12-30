@@ -15,6 +15,7 @@ export function android(n: Native): Bridge {
     done(id: number, ok: boolean, v: unknown) { const w = waiting.get(id); waiting.delete(id); if (ok) w?.ok(v); else w?.no(new Error(String(v))); },
     /** Android's back gesture: closes what is open. False means there was nothing to close. */
     back() { const open = !!document.querySelector(".modal, .holo, .card"); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return open; },
+    away(on: boolean) { dispatchEvent(new CustomEvent("jarvis-away", { detail: on })); },
     event(e: Event) { if (e.t === "tts") onTts(e.id, e.on); else if (onSpeech) onSpeech(e); else early.push(e); },
   };
   const device: Device = {

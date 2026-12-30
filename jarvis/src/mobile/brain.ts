@@ -44,7 +44,8 @@ export function createBridge(p: Parts): Bridge {
   });
   const stats = () => p.device.stats().then((v) => push({ ch: "stats", v }), () => {});
   // Out of sight means off: a phone in a pocket neither watches, listens nor acts.
-  document.addEventListener("visibilitychange", () => { away = document.hidden; if (away) { if (engine.pending()) assistant.reject(); speech.reset(); push({ ch: "sensors_off", v: "lock" }); } else { push({ ch: "sensors_on", v: null }); void stats(); } });
+  const leave = (gone: boolean) => { if (gone === away) return; away = gone; if (away) { if (engine.pending()) assistant.reject(); speech.reset(); push({ ch: "sensors_off", v: "lock" }); } else { push({ ch: "sensors_on", v: null }); void stats(); } };
+  document.addEventListener("visibilitychange", () => leave(document.hidden)); addEventListener("jarvis-away", (e) => leave((e as CustomEvent<boolean>).detail)); // Android says so itself; its page view does not always
   setInterval(() => { if (!document.hidden) void stats(); }, 3000);
 
   return {

@@ -8,7 +8,7 @@ let b: Browser, url = "", server: Server;
 beforeAll(async () => {
   mkdirSync(shots, { recursive: true }); const video = await handVideo();
   execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "-c", "vite.mobile.config.ts", "--mode", "e2e", "--logLevel", "warn"], { env: { ...process.env, JARVIS_OUT: out }, stdio: "inherit" }); ({ url, server } = await serve(out));
-  b = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`, "--enable-unsafe-swiftshader"] });
+  b = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`, "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"] });
 }, 180000);
 afterAll(async () => { await b?.close(); server?.close(); });
 
