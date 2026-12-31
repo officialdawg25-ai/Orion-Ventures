@@ -35,6 +35,7 @@ Open the holo desk, press the microphone and ask. JARVIS answers aloud with capt
 | "Show me VYBE" / "show all Orion businesses" | An overview: response time, infrastructure, development, what needs attention |
 | "What about Learnora?" / "compare their infrastructure" / "which one is faster?" | Goes on with what is already on the desk |
 | "Expand the database section" / "show the last 7 days" / "compare this with last month" | Changes the window in front |
+| "Show me VYBE's workflows", then "yes" when it offers to look into a problem | Lists the automatic jobs and their results, then opens the failing ones |
 | "Explain the errors" / "explain the difference" | Says where the figures come from and what they mean |
 | "Stop" / a new question while it speaks | Silence at once. "Continue" takes it up again |
 | "Return to the original overview" / "hide that" / "export this report" | Goes back, closes, or saves a file |

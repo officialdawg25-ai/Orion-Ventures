@@ -110,6 +110,15 @@ describe("Orion's records", () => {
   it("a stranger's account sees nothing", async () => { const r = rig({ role: "stranger" }); expect((await r.orion.signIn("s@example.com", "right-password")).message).toMatch(/no portfolio/); expect(section(await r.ask("show the revenue for vybe"), "revenue").bodies[0].text).toMatch(/no portfolio/); });
 });
 
+describe("the sentences of the request", () => {
+  const u = (t: string, open = false) => understand(t, { ...emptyContext(), ...(open ? { businesses: ["vybe"], recent: ["vybe"] } : {}) }, open);
+  it("shows the whole group for Orion's position, and Orion alone when asked", () => { expect(u("show me Orion's current operational position")).toMatchObject({ ask: { businesses: ALL } }); expect(u("show orion ventures")).toMatchObject({ ask: { businesses: ["orion"] } }); });
+  it("takes technical health as infrastructure", () => { expect(u("Show me VYBE's current technical health")).toMatchObject({ ask: { businesses: ["vybe"], topic: "infrastructure" } }); expect(u("show the database health", true)).toMatchObject({ ask: { topic: "database" } }); });
+  it("shows workflows with their real results", async () => { const v: any = await rig().ask("show vybe's workflows"), s = section(v, "workflows"); expect(s.bodies[0].rows.map((r: any) => [r.label, r.value])).toEqual([["Booking deadlines", "Failed"], ["Smoke test", "Worked"]]); expect(s.say).toMatch(/Shall I look into it/); });
+  it("offers to investigate, and yes does it", async () => { const r = rig(); await r.ask("show vybe"); expect(r.p.understand("yes")).toEqual({ t: "offer" }); const v: any = await r.ask("yes"); expect(v.ask).toMatchObject({ businesses: ["vybe"], topic: "errors" }); expect(r.p.understand("yes")).toBeNull(); });
+  it.each([["show it on a map", "map"], ["show me screenshots of the app", "screenshot"], ["show me the financial forecast", "forecast"]])("says why it can't: %s", (t, what) => expect(u(t, true)).toEqual({ t: "cannot", what }));
+  it("leaves the phone's own things alone", () => { for (const t of ["take a screenshot", "open google maps", "open maps"]) for (const o of [true, false]) expect(u(t, o)).toBeNull(); expect(u("yes")).toBeNull(); });
+});
 describe("what isn't for the desk", () => {
   it.each(["run the tests for vybe", "open the vybe project", "create an issue in vybe", "deploy vybe", "build vybe", "search for vybe", "close vybe", "call vybe", "send vybe an email"])("%s", (t) => { for (const open of [false, true]) expect(understand(t, { ...emptyContext(), businesses: ["learnora"], recent: ["learnora"] }, open)).toBeNull(); });
   it.each(["is vybe up", "how is vybe doing", "open vybe", "what is the latest build of vybe"])("but this is: %s", (t) => expect(understand(t, emptyContext(), false)).toMatchObject({ t: "show", ask: { businesses: ["vybe"] } }));
