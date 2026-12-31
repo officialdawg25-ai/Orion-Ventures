@@ -7,7 +7,9 @@ import { ActionEngine } from "../core/engine";
 import type { Host } from "../core/host";
 import type { UiCommand } from "../core/intents";
 import type { Boot, KeyName, Overlay, Pointer, Push, SelfTest, SensorState, SpeechState } from "../core/ipc";
-import { loadSettings, Settings } from "../core/settings";
+import { listenMs, loadSettings, Settings } from "../core/settings";
+import { fetchNet } from "../core/desk/net";
+import { createDesk } from "./desk";
 import type { SpeechOut } from "../speech/worker";
 import { Ai } from "./ai";
 import { Assistant } from "./assistant";
@@ -37,7 +39,7 @@ const res = (...p: string[]) => (app.isPackaged ? path.join(process.resourcesPat
 const data = (...p: string[]) => path.join(app.getPath("userData"), ...p);
 
 let settings: Settings; let win: BrowserWindow, overlay: BrowserWindow, tray: Tray | null = null;
-let host: Host, engine: ActionEngine, ai: Ai, assistant: Assistant, audit: Audit, telemetry: Telemetry, built: ReturnType<typeof buildTools>;
+let host: Host, engine: ActionEngine, ai: Ai, assistant: Assistant, audit: Audit, telemetry: Telemetry, built: ReturnType<typeof buildTools>, desk: ReturnType<typeof createDesk>;
 let speech: UtilityProcess | null = null; let speechCrashes = 0;
 const sp: SpeechState = { ready: false, error: null, listening: false, vad: false, loadMs: null };
 let sensors: SensorState = { camera: false, mic: false }, desktop = false, locked = false, quitting = false, visible = false;
@@ -60,12 +62,23 @@ const secrets: Partial<Record<KeyName, string>> = {}, secretFile = (n: KeyName) 
 function loadSecrets() { for (const n of ["github", "home"] as const) try { secrets[n] = safeStorage.decryptString(fs.readFileSync(secretFile(n))); } catch { delete secrets[n]; } }
 const GITHUB = (!app.isPackaged && process.env.JARVIS_GITHUB) || undefined;
 const devices = new Devices(() => ({ url: settings.homeUrl, token: secrets.home ?? null }));
+/** Reads for the presentations. In development a test server can stand in for the internet. */
+const WORLD = (!app.isPackaged && process.env.JARVIS_WORLD) || "";
+const net = fetchNet({ extra: (u): Record<string, string> => ({ "user-agent": "Orion-JARVIS", ...(u.startsWith("https://api.github.com/") && secrets.github ? { authorization: `Bearer ${secrets.github}` } : {}) }), ...(WORLD ? { fetch: ((u: string, i?: RequestInit) => fetch(`${WORLD}/?u=${encodeURIComponent(u)}`, i)) as typeof fetch } : {}) });
+const kept = (n: string) => ({ load: () => { try { return fs.readFileSync(data(n), "utf8"); } catch { return null; } }, save: (s: string) => { const t = data(`${n}.tmp`); fs.writeFileSync(t, s, { mode: 0o600 }); fs.renameSync(t, data(n)); } });
+/** The Orion sign-in, encrypted like the keys. Where the computer can't encrypt, it lasts until JARVIS closes. */
+let signedIn: string | null = null; const vault = { load: () => { if (signedIn) return signedIn; try { return safeStorage.decryptString(fs.readFileSync(data("orion.bin"))); } catch { return null; } }, save: (v: string | null) => { signedIn = v; if (v === null) fs.rmSync(data("orion.bin"), { force: true }); else if (safeStorage.isEncryptionAvailable()) fs.writeFileSync(data("orion.bin"), safeStorage.encryptString(v), { mode: 0o600 }); } };
+async function saveReport(name: string, html: string) {
+  const dir = path.join(reports, "Orion JARVIS"), base = path.basename(name); fs.mkdirSync(dir, { recursive: true }); let f = path.join(dir, base); for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.\w+)$/, ` ${n}$1`));
+  await fs.promises.writeFile(f, html, { flag: "wx" }); return { ok: true, where: "your Documents, in the folder Orion JARVIS", verified: (await fs.promises.readFile(f, "utf8")) === html };
+}
+let reports = "";
 async function checkUpdate() { const v = await latest(GITHUB); return v && { ...v, newer: newer(v.version, app.getVersion()) }; }
 
 // ---- windows -------------------------------------------------------------------------------------------------
 const webPreferences = () => ({ preload: path.join(root, "preload", "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: false });
 function show(how?: string) { visible = true; setDesktop(false); if (win.isMinimized()) win.restore(); win.setFullScreen(!TEST); win.show(); win.focus(); syncOverlay(); push({ ch: "activate", v: how ?? "app" }); }
-function hide() { visible = false; if (win.isFullScreen()) win.setFullScreen(false); win.hide(); push({ ch: "hidden", v: { desktop } }); syncOverlay(); }
+function hide() { visible = false; if (assistant && desk?.presenter.active) assistant.interrupt(); if (win.isFullScreen()) win.setFullScreen(false); win.hide(); push({ ch: "hidden", v: { desktop } }); syncOverlay(); }
 function setDesktop(on: boolean): boolean {
   if (on === desktop) return desktop;
   if (!on) host.button(false);
@@ -149,13 +162,16 @@ function init() {
   built = buildTools({ host, files, telemetry, settings: () => settings, openPath: (p) => shell.openPath(p), openUrl: async (u) => { if (!u.startsWith("https://")) throw new Error("only https addresses can be opened"); await shell.openExternal(u); }, trash: (p) => shell.trashItem(p), screenshotDir: path.join(dir("pictures"), "Orion JARVIS"),
     devices, github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
     projectRoots, ownPid: process.pid });
-  engine = new ActionEngine(built.tools, { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
+  reports = dir("documents");
+  desk = createDesk({ net, readings: kept("readings.json"), memory: kept("desk.json"), vault, save: saveReport, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), ui });
+  engine = new ActionEngine([...built.tools, ...desk.tools], { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
   loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
   ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
-    engine, ai, knowsApp: async (n) => !!best(n, await host.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (v) => push({ ch: "say", v }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
-    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => settings.voice.followUpMs, voiceActive: () => sp.vad,
+    engine, ai, knowsApp: async (n) => !!best(n, await host.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (text, id) => push({ ch: "say", v: { id, text } }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
+    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech?.postMessage({ t: "reset" }), desk: desk.presenter, voiceActive: () => sp.vad,
   });
+  void desk.orion.start();
 }
 
 async function selfTest(): Promise<SelfTest[]> {
@@ -188,6 +204,7 @@ const calls: Record<string, (...a: any[]) => unknown> = {
   },
   setKey: (n: unknown, k: unknown) => {
     if (n !== "github" && n !== "home") throw new Error("bad argument"); const name = n === "github" ? "GitHub" : "Home Assistant";
+    if (n === "github") desk.reader.forget();
     if (k === null) { fs.rmSync(secretFile(n), { force: true }); delete secrets[n]; return { ok: true, message: "Key removed." }; }
     const key = str(k, 1000).trim(); if (!keyShape[n].test(key)) return { ok: false, message: `That doesn't look like a ${name} access key.` };
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, message: "This computer can't encrypt the key, so it was not saved." };
@@ -197,7 +214,8 @@ const calls: Record<string, (...a: any[]) => unknown> = {
   run: (t: unknown, a: unknown, s: unknown) => assistant.run(str(t, 60), a, s === "gesture" ? "gesture" : "ui"),
   hear: (t: unknown) => assistant.hear(str(t), "ui"),
   approve: (v: unknown) => assistant.approve(v === "hold" ? "hold" : v === "pinch" ? "pinch" : "click"),
-  reject: () => assistant.reject(),
+  reject: () => assistant.reject(), interrupt: () => assistant.interrupt(),
+  desk: (r: unknown) => desk.request(r), signIn: (e: unknown, p: unknown) => desk.orion.signIn(str(e, 200), str(p, 500)), signOut: () => desk.orion.signOut(),
   audit: () => ({ entries: audit.recent(120), verify: audit.verify() }),
   hide: () => hide(), desktopPointer: (on: unknown) => setDesktop(on === true),
   pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ["openDirectory"] })).filePaths[0] ?? null,
@@ -206,7 +224,7 @@ const calls: Record<string, (...a: any[]) => unknown> = {
 const num = (v: unknown) => { const n = Number(v); if (!Number.isFinite(n)) throw new Error("bad number"); return n; };
 const sends: Record<string, (...a: any[]) => void> = {
   audio: (s: unknown) => { if (s instanceof Float32Array && s.length <= 16000 && !locked) speech?.postMessage({ t: "audio", s }); },
-  speaking: (on: unknown) => speech?.postMessage({ t: "speaking", on: on === true }),
+  speaking: (on: unknown) => speech?.postMessage({ t: "speaking", on: on === true, barge: settings.voice.mode === "open" && !engine.pending() }), spoke: (id: unknown) => assistant.spoke(num(id)),
   uiDone: (id: unknown, say: unknown) => uiWait.get(num(id))?.(say === null ? null : str(say)),
   sensors: (s: SensorState) => { sensors = { camera: s?.camera === true, mic: s?.mic === true }; if (!sensors.mic) speech?.postMessage({ t: "reset" }); if (!sensors.camera) setDesktop(false); updateTray(); syncOverlay(); },
   overlay: (o: Overlay) => { if (overlay.isVisible()) overlay.webContents.send("push", { ch: "overlay", v: { ...o, desktop } } satisfies Push); },

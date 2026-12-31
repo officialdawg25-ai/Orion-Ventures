@@ -20,7 +20,7 @@ async function open(o: { perms?: string[]; device?: string; settings?: object } 
   await p.goto(url); return { c, p, errors };
 }
 const ready = { onboarded: true, camera: { allowed: true }, voice: { allowed: true, honorific: "" } }, hud = (p: Page) => p.locator(".hud").waitFor({ timeout: 25000 });
-const overflow = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud button, .hud input, .holo button, .modal button, .modal select, .panel")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest("nav") && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => e.textContent || e.className));
+const overflow = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud button, .hud input, .holo button, .modal button, .modal select, .panel")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest("nav, .suggest") && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => e.textContent || e.className));
 
 it("rests when nobody uses it, and starts again when asked", async () => {
   const { c, p } = await open({ settings: { ...ready, care: { restMin: 0.15 }, gestures: { requireEngage: true } } }); await hud(p); await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (x) => { const s = await g(x); s.getVideoTracks().forEach((t) => (t.enabled = false)); return s; }; }); // a camera that sees nobody
@@ -45,7 +45,7 @@ describe("in use", () => {
   it("sees real hands through the camera, on the phone itself", async () => {
     const { c, p, errors } = await open({ settings: ready }); const away: string[] = []; p.on("request", (r) => { if (!r.url().startsWith(url) && !/^(blob|data):/.test(r.url())) away.push(r.url()); }); await hud(p); await p.getByRole("button", { name: "Open holo desk" }).click();
     const seen = new Set<string>(); const end = Date.now() + 25000; while (Date.now() < end && !["fist", "point", "two", "thumb_up"].every((x) => seen.has(x))) { for (const x of await p.evaluate(() => (window as any).__t.live.pointers.map((q: any) => q.pose))) seen.add(x); await sleep(60); }
-    await p.locator(".holo-dock nav button", { hasText: "Tracking" }).click(); await sleep(1200); await p.screenshot({ path: `${shots}/4-holo.png` }); console.log([...seen], await p.evaluate(() => (window as any).__t.get().vision));
+    await p.getByRole("button", { name: "More", exact: true }).click(); await p.locator(".sheet .tools button", { hasText: "Tracking" }).click(); await sleep(1200); await p.screenshot({ path: `${shots}/4-holo.png` }); console.log([...seen], await p.evaluate(() => (window as any).__t.get().vision));
     for (const x of ["fist", "point", "two", "thumb_up"]) expect(seen).toContain(x); const box = (await p.locator('[data-panel="tracking"]').boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(412); expect(await overflow(p)).toEqual([]); expect(away).toEqual([]); expect(errors.filter((e) => !/XNNPACK|INFO|W\d{4}/.test(e))).toEqual([]);
     await p.getByRole("button", { name: /^Camera/ }).click(); await sleep(300); expect(await p.evaluate(() => [(window as any).__t.get().camera, document.querySelector("video")!.srcObject])).toEqual(["off", null]); await c.close();
   }, 60000);

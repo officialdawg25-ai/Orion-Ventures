@@ -26,6 +26,26 @@ Brightness needs one extra switch, which JARVIS opens for you. The microphone an
 
 Needs a webcam, a microphone and about 1.5 GB of disk space. A graphics chip, including a built-in one, makes hand tracking much smoother.
 
+## Talk about your companies
+
+Open the holo desk, press the microphone and ask. JARVIS answers aloud with captions while windows with charts, status lists and diagrams appear, and you can go on talking.
+
+| Say | What happens |
+|---|---|
+| "Show me VYBE" / "show all Orion businesses" | An overview: response time, infrastructure, development, what needs attention |
+| "What about Learnora?" / "compare their infrastructure" / "which one is faster?" | Goes on with what is already on the desk |
+| "Expand the database section" / "show the last 7 days" / "compare this with last month" | Changes the window in front |
+| "Explain the errors" / "explain the difference" | Says where the figures come from and what they mean |
+| "Stop" / a new question while it speaks | Silence at once. "Continue" takes it up again |
+| "Return to the original overview" / "hide that" / "export this report" | Goes back, closes, or saves a file |
+
+Every picture names its source and the time it was read, and is marked live, saved earlier or unavailable. When nothing real is available, JARVIS says so and shows no chart.
+
+- **Without signing in:** whether each site and database answers and how fast, and for public repositories the builds, code changes, deployments and architecture.
+- **Signed in to Orion** (*Settings*, or *More* on the desk): members, sales, costs, alerts, AI agents and tasks, as far as the companies report them to Orion. The spoken answer leaves these figures out if *Don't say company figures aloud* is on.
+- **Drag** a window by its title, **resize** it at its corner, or use the buttons in its title for full screen, minimise and close. Hands work too.
+- *Conversation* in *Settings* chooses between an open conversation (no name needed once it has begun) and always starting with "Jarvis".
+
 ## Use on Windows
 
 | Say or do | What happens |

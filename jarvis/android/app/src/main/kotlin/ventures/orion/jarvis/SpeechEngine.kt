@@ -40,6 +40,7 @@ class SpeechEngine(private val context: Context, private val appNames: () -> Lis
     private var speakingSince = -1L
     private var spokeUntil = -1L
     private var active = false
+    private var barge = false
     private var rest = FloatArray(0)
     private var expected = ""
 
@@ -108,9 +109,12 @@ class SpeechEngine(private val context: Context, private val appNames: () -> Lis
         if (ms > 0 && !armed) { armed = true; out(Listening(true)) }
     }
 
-    /** While JARVIS talks, its own voice reaches the microphone. Only the wake word can interrupt it. */
-    fun speaking(on: Boolean) {
-        if (on) { if (speakingSince < 0) speakingSince = n; return }
+    /**
+     * While JARVIS talks, its own voice reaches the microphone. Only the wake word can interrupt it, unless the conversation is open:
+     * then everything is recognised, and JARVIS takes its own words out. Never while it waits for an approval, which it could otherwise give itself.
+     */
+    fun speaking(on: Boolean, barge: Boolean = false) {
+        if (on) { this.barge = barge && armed; if (speakingSince < 0) speakingSince = n; return }
         if (speakingSince < 0) return
         spokeUntil = n + RATE / 4
         if (armed) armedUntil = maxOf(armedUntil, n + 6L * RATE)
@@ -159,7 +163,7 @@ class SpeechEngine(private val context: Context, private val appNames: () -> Lis
         val start = n - samples.size - RATE / 2 // released after the closing silence
         val wake = wakeAt >= start - RATE * 3 / 10
         val ownVoice = (speakingSince >= 0 && start + samples.size > speakingSince) || start < spokeUntil - RATE / 4
-        if (!wake && (ownVoice || !armed || start > armedUntil)) return // not for us: never transcribed
+        if (!wake && !(barge && armed && ownVoice) && (ownVoice || !armed || start > armedUntil)) return // not for us: never transcribed
         val padded = FloatArray(samples.size + RATE * 4 / 10)
         samples.copyInto(padded, RATE / 5)
         val asr = asr!!

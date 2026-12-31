@@ -62,11 +62,11 @@ typed text, AI (optional) ------------------------------+       |
 
 | Suite | Where | What is real |
 |---|---|---|
-| 232 logic tests | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
-| 64 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
+| 359 logic tests, the phone ones included | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
+| 71 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
 | 8 device tests | A real Home Assistant 2026.2.3 | Light, dimming, plug, blind, button, scene, sensor; a door lock stays locked. The devices behind it are simulated |
 | 10 input and power tests | Windows Server, GitHub Actions | A window of our own records the clicks, drags and scrolls Windows delivers. Tabs in the real Edge. The display page of Settings. A real shutdown and restart, each started and taken back within five seconds. The lock screen |
-| 14 native and 5 whole-app tests | Windows Server, GitHub Actions | Notepad opened, typed into, double-clicked and closed; the real pointer; screenshot; key encryption. The hand is synthetic here |
+| 14 native and 6 whole-app tests | Windows Server, GitHub Actions | Notepad opened, typed into, double-clicked and closed; the real pointer; screenshot; key encryption. The hand is synthetic here |
 | Installer | Windows Server, GitHub Actions | Installed silently, then passed its own start-up check, which transcribes a recorded phrase |
 
 The dim-room hand in the reference video was also run through the camera path locally. It started control, opened the ring on the pinch and was followed for 12 seconds without a break. That footage is not in this repository.
@@ -149,9 +149,8 @@ The web page and the Android app share the Windows version's interface, gesture 
 
 | Suite | Where | What is real |
 |---|---|---|
-| 38 logic tests | Linux and Windows | Phone tools, commands and refusals |
 | 16 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
-| 16 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
+| 21 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
 | Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then hundreds more without a break (837 in the longest run): memory did not grow |
 | Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button. On Android 10, an app opened in the very moment an update finishes can be closed by Android itself (4 of 30 tries, each time the first update after starting the phone). Opening it again works |
 | Release build | Same emulator | Installed without permissions given in advance, starts, passes its speech check |
@@ -186,3 +185,43 @@ Measured on the installed release build in an Android 15 emulator without a grap
 | Known vulnerabilities in shipped libraries | None reported by `npm audit --omit=dev` |
 
 Not measured: battery drain, warmth and smoothness on a real phone, and phones with very little memory. Drawing in the emulator is slow (most frames late), which says little about a phone with a graphics chip.
+
+## 8. The conversational desk (version 0.5.0)
+
+```
+speech or text -> understand (rules, no AI needed) -> presenter -> parts, one after another
+                                                        |            read a real source -> window + sentence
+                       interrupt cancels all of it <----+            nothing real -> says so, no chart
+```
+
+- **One presenter** owns what is shown and what is said. Every presentation, part and sentence has a number. After an interruption, late answers with an old number are dropped. A reconnecting screen asks for the current state, so nothing appears twice.
+- **One voice.** All speech goes through one queue. Words JARVIS says himself are taken out of what the microphone hears, and he never takes his own question for an answer.
+- **What it can reach** is a fixed list of addresses, over https, in the desktop process and in the Android app. The page itself cannot add to it. The Orion sign-in is encrypted on Windows and Android. In the browser it is the same sign-in the Orion site keeps.
+- **Private figures** come only from Orion's database with the owner's sign-in, under the database's own access rules. Signing out removes what was read.
+
+| Acceptance test | Status | Evidence |
+|---|---|---|
+| 1 A business question asked aloud | PARTIAL | Understood and answered in every version. The spoken path runs with recorded or stand-in speech, never with a person on a real phone |
+| 2 A spoken answer | PARTIAL | Speech starts, ends and stops as it should. Nobody has listened to it on a real phone |
+| 3 Pictures appear while it speaks | VERIFIED | The first sentence starts before all the pictures are there |
+| 4 Real connected data | VERIFIED for public sources | The live page and the Android app read the companies' real sites and GitHub. Figures were compared exactly against a stand-in. Members, sales, costs, agents and tasks: BLOCKED, see below |
+| 5 Interrupting | VERIFIED | By voice, by the button and by a new question |
+| 6 Old speech and pictures stop | VERIFIED | |
+| 7 Follow-up questions in context | VERIFIED | The sentences in the request, and more |
+| 8 The desk changes instead of starting over | VERIFIED | |
+| 9 Move, expand and close on Android | VERIFIED | Real touches on an Android 15 emulator, and touch in a phone-sized browser |
+| 10 Stays responsive while data is slow | VERIFIED | With answers delayed on purpose. Smoothness on a real phone is not measured |
+| 11 Cleans up | VERIFIED | |
+| 12 Says honestly what is not available | VERIFIED | |
+
+**Not available today, and said so by JARVIS**
+
+| What | Why |
+|---|---|
+| Members, sales, costs, alerts, AI agents, tasks | BLOCKED. Orion's database is empty and has no owner account yet. Tested with a stand-in that answers in the same shapes |
+| Builds and code of CozyWash, DAWG Clothing and Ocean Breeze | Their repositories are private |
+| Processor, memory and traffic of the servers | PROPOSED. Needs a Cloudflare access key |
+| Maps, and screenshots of the companies' apps | PROPOSED. There is no source of places, and no service that takes the pictures |
+| Trends of members and sales | PROPOSED. Orion keeps only the newest report, so there is no history to draw |
+| The AI's own answers | PARTIAL. Streaming is tested against a stand-in. No Claude API key was available |
+| Saving a report on Android 8 and 9 | Not offered. It would need an extra permission |

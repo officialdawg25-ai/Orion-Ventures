@@ -11,8 +11,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Holds the Claude API key, encrypted with a key that never leaves the phone's Android Keystore. The page can set or remove it, but never read it. */
-class KeyVault(context: Context) {
+/** Holds the Claude API key and the Orion sign-in, encrypted with a key that never leaves the phone's Android Keystore. The page can set or remove the API key, but never read it. */
+class KeyVault(context: Context, private val slot: String = "k") {
     private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
     private fun master(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -23,13 +23,13 @@ class KeyVault(context: Context) {
         }
     }
     fun save(v: String?) {
-        if (v == null) { prefs.edit(commit = true) { remove("k") }; return }
+        if (v == null) { prefs.edit(commit = true) { remove(slot) }; return }
         val c = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, master()) }
         val sealed = c.iv + c.doFinal(v.toByteArray())
-        prefs.edit(commit = true) { putString("k", Base64.encodeToString(sealed, Base64.NO_WRAP)) }
+        prefs.edit(commit = true) { putString(slot, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
     }
     fun read(): String? = try {
-        prefs.getString("k", null)?.let { t ->
+        prefs.getString(slot, null)?.let { t ->
             val b = Base64.decode(t, Base64.NO_WRAP)
             val c = Cipher.getInstance(MODE).apply { init(Cipher.DECRYPT_MODE, master(), GCMParameterSpec(128, b, 0, 12)) }
             String(c.doFinal(b, 12, b.size - 12))

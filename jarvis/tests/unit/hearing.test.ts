@@ -22,7 +22,7 @@ describe("the assistant", () => {
   const setup = (ai = false) => {
     const did: string[] = [], said: string[] = [], asked: string[] = [], mk = (name: string, schema: z.ZodTypeAny = z.object({}).passthrough()): Tool => ({ name, description: name, schema, risk: 1, title: () => name, run: async (a: unknown) => { did.push(name + JSON.stringify(a)); return { ok: true, verified: true, say: "Done." }; } }) as unknown as Tool;
     const engine = new ActionEngine(["volume.mute", "app.launch", "clock.read"].map((n) => mk(n)), { minExposureMs: 0, onChange: () => {} });
-    const a = new Assistant({ engine, ai: ai ? ({ ready: true, ask: async (q: string) => { asked.push(q); return { text: "Hm.", executions: [] }; } } as never) : null, aiEnabled: () => ai, knowsApp: async (n) => n === "spotify", honorific: () => "", say: (t) => said.push(t), hush() {}, ui: async () => null, activate() {}, onPhase() {}, onTurn() {}, listenFor() {}, followUpMs: () => 0, voiceActive: () => false, phone: { unavailable: () => null } });
+    const a = new Assistant({ engine, ai: ai ? ({ ready: true, cancel: () => {}, ask: async (q: string) => { asked.push(q); return { text: "Hm.", executions: [] }; } } as never) : null, aiEnabled: () => ai, knowsApp: async (n) => n === "spotify", honorific: () => "", say: (t) => said.push(t), hush() {}, ui: async () => null, activate() {}, onPhase() {}, onTurn() {}, listenFor() {}, followUpMs: () => 0, voiceActive: () => false, phone: { unavailable: () => null } });
     return { a, did, said, asked };
   };
   it("does what was meant when it was spoken", async () => { const s = setup(); await s.a.hear("Jarvis, neat the sound."); expect(s.did).toEqual(['volume.mute{"muted":true}']); });

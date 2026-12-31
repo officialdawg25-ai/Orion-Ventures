@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var phone: PhoneControl
     private lateinit var speaker: Speaker
     private lateinit var vault: KeyVault
+    private lateinit var session: KeyVault
     private val work = Executors.newSingleThreadExecutor()
     private val net = Executors.newCachedThreadPool()
     private val speechThread = HandlerThread("speech").apply { start() }
@@ -91,8 +92,8 @@ class MainActivity : ComponentActivity() {
         }
 
         phone = PhoneControl(this) { i -> onMain { startActivity(i) } }
-        speaker = Speaker(this) { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }
-        vault = KeyVault(this)
+        speaker = Speaker(this, { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }) { event(JSONObject().put("t", "tts").put("id", it).put("on", true).put("word", true)) }
+        vault = KeyVault(this); session = KeyVault(this, "orion")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this).apply {
             setBackgroundColor(getColor(R.color.background)); overScrollMode = View.OVER_SCROLL_NEVER
@@ -165,7 +166,7 @@ class MainActivity : ComponentActivity() {
     // ---- requests from the page
     private inner class Native {
         @JavascriptInterface fun call(id: Int, name: String, json: String) {
-            val pool = if (name == "ai" || name == "setKey" || name == "launch" || name == "info") net else work
+            val pool = if (name in SLOW) net else work
             pool.execute {
                 val (ok, v) = try { true to answer(name, JSONObject(json)) } catch (e: Exception) { Log.w(TAG, "$name: ${e.javaClass.simpleName}"); false to (e.message ?: e.javaClass.simpleName) }
                 run("window.__jarvis.done($id,$ok,${js(if (v is Unit) null else v)})")
@@ -185,11 +186,21 @@ class MainActivity : ComponentActivity() {
         "timer" -> phone.timer(a.getInt("seconds")); "alarm" -> phone.alarm(a.getInt("hour"), a.getInt("minute")); "settings" -> phone.settings(a.getString("page"))
         "speak" -> speaker.say(a.getInt("id"), a.getString("text"), a.getDouble("rate").toFloat(), a.getString("voice")); "hush" -> speaker.hush()
         "speechStart" -> startSpeech(a.getDouble("wake").toFloat())
-        "listen" -> speech.post { engine?.listen(a.getLong("ms")) }; "speaking" -> speech.post { engine?.speaking(a.getBoolean("on")) }; "speechReset" -> speech.post { engine?.reset() }
+        "listen" -> speech.post { engine?.listen(a.getLong("ms")) }; "speaking" -> speech.post { engine?.speaking(a.getBoolean("on"), a.optBoolean("barge")) }; "speechReset" -> speech.post { engine?.reset() }
         "awake" -> onMain { val f = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; if (a.getBoolean("on")) window.addFlags(f) else window.clearFlags(f) }
         "hide" -> onMain { moveTaskToBack(true) }
         "setKey" -> setKey(if (a.isNull("key")) null else a.getString("key"))
-        "ai" -> { val r = Claude.message(checkNotNull(vault.read()) { "No API key is saved" }, a.getString("body"), a.getString("version"), a.getString("beta")); JSONObject().put("status", r.status).put("body", r.body).put("headers", JSONObject(r.headers)) }
+        "ai" -> {
+            val id = a.getInt("id")
+            fun tell(o: JSONObject) = event(o.put("t", "ai").put("id", id))
+            Claude.message(id, checkNotNull(vault.read()) { "No API key is saved" }, a.getString("body"), a.getString("version"), a.getString("beta"), { s, h -> tell(JSONObject().put("head", JSONObject().put("status", s).put("headers", JSONObject(h)))) }, { tell(JSONObject().put("text", it)) })
+            tell(JSONObject().put("end", true))
+        }
+        "aiStop" -> Claude.stop(a.getInt("id"))
+        "reach" -> Reach.request(a.getString("url"), a.getString("method"), a.getJSONObject("headers"), if (a.has("body")) a.getString("body") else null)
+        "probe" -> Reach.probe(a.getString("url"))
+        "vaultLoad" -> session.read(); "vaultSave" -> session.save(if (a.isNull("v")) null else a.getString("v"))
+        "saveReport" -> Reports.save(this, a.getString("name"), a.getString("html"))
         else -> throw IllegalArgumentException("Not allowed: $name")
     }
     private fun setKey(k: String?): JSONObject {
@@ -231,6 +242,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val TAG = "Jarvis"
+        /** These wait for the internet or another app, so they don't hold up the rest. */
+        private val SLOW = setOf("ai", "aiStop", "setKey", "launch", "info", "reach", "probe", "saveReport")
         /** A name that Android reserves for app content. It does not exist on the internet. */
         const val HOST = "appassets.androidplatform.net"
         const val HOME = "https://$HOST/web/index.html"

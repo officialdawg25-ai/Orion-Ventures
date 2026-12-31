@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path"; import { SHAPES } from "../hand-model"; import { Desk, Hand, until } from "./harness";
+import path from "node:path"; import { SHAPES } from "../hand-model"; import { Desk, Hand, sleep, until } from "./harness";
 const d = new Desk(123); let h: Hand;
 beforeAll(async () => {
   const p = path.join(d.home, "projects", "vybe"); mkdirSync(path.join(p, ".git"), { recursive: true }); writeFileSync(path.join(p, "package.json"), JSON.stringify({ name: "vybe", scripts: { test: "echo ran > ran.txt" } }));
@@ -14,10 +14,10 @@ const front = async () => { await d.app.evaluate(({ BrowserWindow }) => { const 
 
 describe("the holo desk, by hand alone", () => {
   it("an open palm opens it", async () => { await h.pose(SHAPES.palm, 900); expect(await d.state((s) => [s.view, s.engaged])).toEqual(["holo", true]); });
-  it("a pinch presses a button", async () => { await h.aimAt("nav button:has-text('Applications')"); await h.tap(); await until(() => panel("apps"), 3000, "the panel"); });
+  it("a pinch presses a button", async () => { await h.aimAt("button[aria-label=More]"); await h.tap(); await d.page.locator(".sheet").waitFor(); await sleep(300); await h.aimAt(".sheet .tools button:has-text('Applications')"); await h.tap(); await until(() => panel("apps"), 3000, "the panel"); });
   it("a pinch on an application opens it on the real desktop", async () => { await until(() => d.page.locator(".tiles button").count(), 5000, "applications"); await d.page.locator(".tiles button:has-text('Test Terminal')").scrollIntoViewIfNeeded(); await h.aimAt(".tiles button:has-text('Test Terminal')"); await h.tap(); await until(() => d.windows().join().includes("Test_Terminal"), 8000, "the real window"); const e = await until(() => d.page.evaluate(() => (window as any).__t.get().execs.find((x: any) => x.tool === "app.launch" && x.finishedAt)), 12000, "the result"); expect(e.status).toBe("succeeded"); expect(e.source).toBe("gesture"); await front(); });
   it("pinch and hold on empty space opens the menu, and letting go on a name opens that panel there", async () => {
-    await d.page.evaluate(() => { const s = (window as any).__t; s.ui.cancel("Right"); }); await d.page.locator("header button:has-text('Clear')").click();
+    await d.page.evaluate(() => { const s = (window as any).__t; s.ui.cancel("Right"); }); await d.page.locator("button[aria-label=More]").click(); await d.page.locator(".sheet button:has-text('Clear the desk')").click();
     await h.aim(0.5, 0.45); await h.pose(SHAPES.pinch, 600); expect(await d.state((s) => !!s.menus.Right)).toBe(true);
     const to = await d.page.locator(".radial span:has-text('Controls')").boundingBox(), v = await d.page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
     await h.aim((to!.x + to!.width / 2) / v.w, (to!.y + to!.height / 2) / v.h); await h.pose(SHAPES.palm); const p = await until(() => panel("controls"), 2000, "controls"); expect(Math.abs(p.x - (to!.x + to!.width / 2) / v.w)).toBeLessThan(0.05);

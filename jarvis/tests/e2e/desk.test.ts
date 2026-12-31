@@ -1,0 +1,28 @@
+// The presentation engine in the real desktop application: the desktop process reads, the interface shows, and one voice says it.
+import http from "node:http"; import type { AddressInfo } from "node:net"; import { existsSync, readdirSync, readFileSync } from "node:fs"; import path from "node:path"; import { afterAll, beforeAll, expect, it } from "vitest";
+import { answer, world } from "../fixtures/world"; import { SHAPES } from "../hand-model"; import { Desk, Hand, sleep, until } from "./harness";
+const d = new Desk(131), w = world(); w.at = () => Date.now(); let srv: http.Server;
+beforeAll(async () => {
+  srv = http.createServer((q, r) => { let b = ""; q.on("data", (c) => (b += c)); q.on("end", () => { const a = answer(w, new URL(q.url!, "http://x").searchParams.get("u")!, { method: q.method, headers: q.headers as Record<string, string>, body: b || undefined }); if (!a) { q.socket.destroy(); return; } r.writeHead(a.status, a.headers); r.end(a.body); }); }); await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  await d.start({ settings: { camera: { allowed: false } }, args: ["--password-store=basic"], env: { JARVIS_WORLD: `http://127.0.0.1:${(srv.address() as AddressInfo).port}` } });
+}); afterAll(async () => { srv.close(); await d.stop(); });
+const views = () => d.state((s) => s.desk.views.map((v: any) => ({ id: v.id, title: v.title, state: v.state, b: v.ask.businesses, topic: v.ask.topic, ready: v.sections.filter((x: any) => x.state === "ready").length }))) as Promise<any[]>, done = () => until(async () => (await views()).at(-1)?.state !== "presenting" && (await d.state((s) => s.phase === "idle" && !s.speaking)), 40000, "the end of the presentation"), ask = async (t: string) => { await d.hear(t); await sleep(250); await done(); };
+
+it("presents a company in floating windows, with captions, without turning the camera on", async () => {
+  await d.hear("show me VYBE"); await until(async () => (await views())[0]?.ready > 0, 15000, "the first picture"); expect(await d.state((s) => [s.view, s.camera])).toEqual(["holo", "off"]); expect(await d.state((s) => s.phase)).toBe("presenting"); await until(() => d.state((s) => s.caption.length > 10), 3000, "a caption"); await d.page.screenshot({ path: "test-results/desk-vybe.png" }); await done();
+  expect((await views())[0].ready).toBeGreaterThan(2); expect(await d.page.locator(".sources .live").count()).toBeGreaterThan(0); expect(w.asked.some((x) => x.includes("api.github.com"))).toBe(true);
+});
+it("adds and compares in the same place, and stops at once", async () => {
+  await ask("what about Learnora"); const v = await views(); expect(v.at(-1).b.sort()).toEqual(["learnora", "vybe"]); await d.hear("show all Orion businesses"); await until(() => d.state((s) => s.phase === "presenting"), 5000); await d.page.evaluate(() => window.jarvis.interrupt()); await until(() => d.state((s) => s.phase === "idle"), 600, "silence"); const n = await d.state((s) => s.turns.length); await sleep(1500); expect(await d.state((s) => s.turns.length)).toBe(n); await d.page.screenshot({ path: "test-results/desk-two.png" });
+});
+it("keeps the sign-in encrypted and out of the page, and then shows what only the owner sees", async () => {
+  await d.app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true)); expect(await d.page.evaluate(() => window.jarvis.signIn("founder@example.com", "wrong"))).toMatchObject({ ok: false }); expect(await d.page.evaluate(() => window.jarvis.signIn("founder@example.com", "right-password"))).toMatchObject({ ok: true }); await until(() => d.state((s) => s.desk.account.state === "in"), 3000, "the account");
+  const f = path.join(d.data, "orion.bin"); expect(existsSync(f)).toBe(true); expect(readFileSync(f, "latin1")).not.toContain("refresh-1"); expect(await d.page.evaluate(() => JSON.stringify((window as any).__t.get()) + JSON.stringify({ ...localStorage }))).not.toMatch(/access-1|refresh-1|right-password/);
+  await ask("show VYBE's revenue"); expect(await d.page.locator(".panel.view").last().innerText()).toMatch(/18[\s,.]?250/);
+});
+it("saves a report to Documents and checks that it is there", async () => { await d.hear("export this report"); const e = await until(async () => { const x = (await d.state((s) => s.execs[0])) as any; return x?.tool === "desk.export" && x.finishedAt && x; }, 6000, "the export"); expect(e.status).toBe("succeeded"); const l = readdirSync(path.join(d.home, "Documents/Orion JARVIS")); expect(l.length).toBe(1); expect(readFileSync(path.join(d.home, "Documents/Orion JARVIS", l[0]), "utf8")).toMatch(/VYBE/); });
+it("lets a hand take hold of a presentation and move it", async () => {
+  await d.page.evaluate(() => { const s = (window as any).__t.get(); return s; }); const h = new Hand(d); await h.pose(SHAPES.palm, 1000); const name = await d.state((s) => [...s.panels].filter((p: any) => !p.min).sort((a: any, b: any) => b.z - a.z)[0].name) as string, at = () => d.page.evaluate((n) => (window as any).__t.get().panels.find((p: any) => p.name === n), name), a = await at();
+  const t = (await d.page.locator(`[data-panel="${name}"] h2`).boundingBox())!, v = await d.page.evaluate(() => ({ w: innerWidth, h: innerHeight })); await h.aim((t.x + 40) / v.w, (t.y + 10) / v.h); await h.pose(SHAPES.pinch, 100); await h.aim((t.x + 40) / v.w - 0.12, (t.y + 10) / v.h + 0.06); await h.pose(SHAPES.palm); expect(((await at()) as any).x - (a as any).x).toBeLessThan(-0.08);
+});
+it("says what it could not read when the internet is gone, and marks what it still remembers", async () => { w.down.add("*"); await ask("refresh this"); const t = await d.page.locator(".panel.view").last().innerText(); expect(t).toMatch(/Saved earlier|no connection|couldn't|can't/i); w.down.clear(); });
