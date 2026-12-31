@@ -10,7 +10,7 @@ const d = new Desk(128); let t0 = 0; const when = async (s: number) => { const w
 beforeAll(async () => {
   mkdirSync(".cache", { recursive: true }); const n = at * 2, h = Buffer.alloc(44); h.write("RIFF"); h.writeUInt32LE(36 + n, 4); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(SR, 24); h.writeUInt32LE(SR * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(n, 40);
   const f = path.resolve(".cache/voice-test.wav"); writeFileSync(f, Buffer.concat([h, ...parts.map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength))]));
-  await d.start({ settings: { voice: { allowed: true } }, args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${f}%noloop`] });
+  await d.start({ settings: { voice: { allowed: true, mode: "wake" } }, args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${f}%noloop`] });
   expect(await d.state((s) => s.mic)).toBe("off"); await d.page.locator("button.sensor", { hasText: "Microphone" }).click(); await until(() => d.state((s) => s.mic === "on"), 8000, "the microphone"); t0 = Date.now();
 }); afterAll(() => d.stop());
 const turns = () => d.state((s) => s.turns.map((t: any) => `${t.role}: ${t.text}`)) as Promise<string[]>;

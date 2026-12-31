@@ -7,16 +7,16 @@ import { check, createBridge, type SpeechEvent } from "./brain";
 import type { Device } from "./device";
 
 export interface Native { call(id: number, name: string, json: string): void; audio(pcm16: string): void }
-type Event = SpeechEvent | { t: "ai"; id: number; head?: { status: number; headers: Record<string, string> }; text?: string; end?: boolean } | { t: "tts"; id: number; on: boolean };
+type Event = SpeechEvent | { t: "ai"; id: number; head?: { status: number; headers: Record<string, string> }; text?: string; end?: boolean } | { t: "tts"; id: number; on: boolean; word?: boolean };
 export function android(n: Native): Bridge {
-  const waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>(); let seq = 0; const early: Event[] = []; let onSpeech: ((e: SpeechEvent) => void) | null = null, onTts: (id: number, on: boolean) => void = () => {}; const talks = new Map<number, (e: Extract<Event, { t: "ai" }>) => void>();
+  const waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>(); let seq = 0; const early: Event[] = []; let onSpeech: ((e: SpeechEvent) => void) | null = null, onTts: (id: number, on: boolean, word?: boolean) => void = () => {}; const talks = new Map<number, (e: Extract<Event, { t: "ai" }>) => void>();
   const call = <T,>(name: string, args: object = {}) => new Promise<T>((ok, no) => { waiting.set(++seq, { ok, no }); n.call(seq, name, JSON.stringify(args)); });
   (window as unknown as { __jarvis: object }).__jarvis = {
     done(id: number, ok: boolean, v: unknown) { const w = waiting.get(id); waiting.delete(id); if (ok) w?.ok(v); else w?.no(new Error(String(v))); },
     /** Android's back gesture: closes what is open. False means there was nothing to close. */
     back() { const open = !!document.querySelector(".modal, .holo, .card, .sheet"); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return open; },
     away(on: boolean) { dispatchEvent(new CustomEvent("jarvis-away", { detail: on })); },
-    event(e: Event) { if (e.t === "ai") talks.get(e.id)?.(e); else if (e.t === "tts") onTts(e.id, e.on); else if (onSpeech) onSpeech(e); else early.push(e); },
+    event(e: Event) { if (e.t === "ai") talks.get(e.id)?.(e); else if (e.t === "tts") onTts(e.id, e.on, e.word); else if (onSpeech) onSpeech(e); else early.push(e); },
   };
   const device: Device = {
     kind: "android", stats: () => call("stats"), openUrl: (url) => call("openUrl", { url }),
@@ -27,12 +27,12 @@ export function android(n: Native): Bridge {
     },
   };
   let voices: { name: string }[] = [];
-  const voice = (cfg: () => Settings["voice"], onSpeaking: (on: boolean) => void, onSpoken: (id: number) => void): VoicePort => {
+  const voice = (cfg: () => Settings["voice"], onSpeaking: (on: boolean) => void, onSpoken: (id: number) => void, onWord: () => void): VoicePort => {
     let last = 0, mine = 0, began = false; const over = () => { set(false); onSpoken(mine); };
     // Without a voice the words are still shown, for about as long as reading them takes.
     const silent = (t: string, id: number) => setTimeout(() => { if (id === last) over(); }, 700 + t.length * 50);
     const v: VoicePort = { speaking: false, voices: () => voices, say(t, n) { const id = ++last; mine = n; began = false; if (!cfg().speak || !t) { silent(t, id); return; } void call<boolean>("speak", { id, text: t.replace(/[*_`#]/g, ""), rate: cfg().rate, voice: cfg().voiceName }).catch(() => { if (id === last && !began) { set(false); silent(t, id); } }); }, hush() { last++; void call("hush").catch(() => {}); set(false); } };
-    const set = (on: boolean) => { if (on !== v.speaking) { v.speaking = on; onSpeaking(on); } }; onTts = (id, on) => { if (id !== last) return; if (on) { began = true; set(true); } else over(); }; return v;
+    const set = (on: boolean) => { if (on !== v.speaking) { v.speaking = on; onSpeaking(on); } }; onTts = (id, on, word) => { if (id !== last) return; if (word) { onWord(); return; } if (on) { began = true; set(true); } else over(); }; return v;
   };
   // The key stays on the native side, encrypted by the phone. The page only ever sends the question; Android adds the key and talks to Anthropic itself.
   let talk = 0; const viaAndroid = async (_u: unknown, init?: RequestInit) => {

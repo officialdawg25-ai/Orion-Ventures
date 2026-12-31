@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
         }
 
         phone = PhoneControl(this) { i -> onMain { startActivity(i) } }
-        speaker = Speaker(this) { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }
+        speaker = Speaker(this, { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }) { event(JSONObject().put("t", "tts").put("id", it).put("on", true).put("word", true)) }
         vault = KeyVault(this); session = KeyVault(this, "orion")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this).apply {

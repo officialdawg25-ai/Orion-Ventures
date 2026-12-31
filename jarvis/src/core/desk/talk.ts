@@ -18,6 +18,8 @@ export class Talk {
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
 /** Length of the longest run of words both have, in order, not necessarily next to each other. */
 function common(h: string[], s: string[]) { let row = new Array<number>(s.length + 1).fill(0); for (const w of h) { const next = [0]; for (let j = 0; j < s.length; j++) next.push(w === s[j] ? row[j] + 1 : Math.max(row[j + 1], next[j])); row = next; } return row[s.length]; }
+/** How much of what was heard also stands in what was just said, 0 to 1. */
+export const overlap = (heard: string, spoken: string) => { const h = words(heard); return h.length ? common(h, words(spoken)) / h.length : 0; };
 /** Takes JARVIS's own voice out of what the microphone heard. Empty means it was only an echo. */
 export function withoutEcho(heard: string, spoken: string, still = true): string {
   const h = words(heard), s = words(spoken); if (!h.length || !s.length) return heard;

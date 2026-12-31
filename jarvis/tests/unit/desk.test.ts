@@ -106,6 +106,10 @@ describe("Orion's records", () => {
   it("a stranger's account sees nothing", async () => { const r = rig({ role: "stranger" }); expect((await r.orion.signIn("s@example.com", "right-password")).message).toMatch(/no portfolio/); expect(section(await r.ask("show the revenue for vybe"), "revenue").bodies[0].text).toMatch(/no portfolio/); });
 });
 
+describe("what isn't for the desk", () => {
+  it.each(["run the tests for vybe", "open the vybe project", "create an issue in vybe", "deploy vybe", "build vybe", "search for vybe", "close vybe", "call vybe", "send vybe an email"])("%s", (t) => { for (const open of [false, true]) expect(understand(t, { ...emptyContext(), businesses: ["learnora"], recent: ["learnora"] }, open)).toBeNull(); });
+  it.each(["is vybe up", "how is vybe doing", "open vybe", "what is the latest build of vybe"])("but this is: %s", (t) => expect(understand(t, emptyContext(), false)).toMatchObject({ t: "show", ask: { businesses: ["vybe"] } }));
+});
 describe("speaking", () => {
   it("knows its own voice", () => {
     const s = "VYBE's site answers in 210 milliseconds, typically, from here."; expect(withoutEcho("vybe's site answers in 210 milliseconds", s)).toBe(""); expect(withoutEcho("site answers and milliseconds typically from", s)).toBe(""); expect(withoutEcho("show me learnora", s)).toBe("show me learnora"); expect(withoutEcho("stop", s)).toBe("stop"); expect(withoutEcho("answers in 210 milliseconds typically stop", s)).toBe("stop"); expect(withoutEcho("answers in 210 milliseconds show the database section", s)).toMatch(/show the database section/);

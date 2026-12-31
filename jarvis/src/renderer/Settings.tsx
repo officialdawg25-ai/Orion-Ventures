@@ -5,6 +5,7 @@ import type { KeyName } from "../core/ipc";
 import type { Settings as S } from "../core/settings";
 import { save, voice } from "./app-core";
 import { here, phone } from "./device";
+import { Account } from "./desk";
 import { get, set, useStore } from "./store";
 
 const J = window.jarvis, web = phone?.kind === "web";
@@ -32,11 +33,16 @@ export function Settings() {
     <h3>Voice</h3>
     {!web && <Check label="Listen when the app starts" v={s.voice.listenOnStart} on={(v) => up("voice", { listenOnStart: v, ...(v ? { allowed: true } : {}) })} />}
     {!phone && <Row label="Microphone">{pick("audioinput", s.voice.deviceId, (d) => up("voice", { deviceId: d }))}</Row>}
+    <Row label="Conversation" help={s.voice.mode === "open" ? (web ? "After you tap Talk, it keeps listening from one request to the next. It switches off after a few quiet minutes." : "Say “Jarvis” once, then keep talking. It listens for about three minutes after each exchange. Say “that's all” to end it.") : web ? "Tap Talk again when it has gone quiet." : "Every request starts with “Jarvis”."}><select value={s.voice.mode} onChange={(e) => up("voice", { mode: e.target.value as "open" })}><option value="open">Continuous</option><option value="wake">{web ? "One request at a time" : "Wake word each time"}</option></select></Row>
     {!web && <><Range label="Wake word sensitivity" help="Lower it if “Jarvis” is heard when nobody said it." v={s.voice.wakeSensitivity} min={0} max={1} on={(v) => up("voice", { wakeSensitivity: v })} />
-    <Range label="Keep listening after a reply" v={s.voice.followUpMs} min={0} max={20000} step={500} show={sec} on={(v) => up("voice", { followUpMs: v })} /></>}
+    {s.voice.mode === "wake" && <Range label="Keep listening after a reply" v={s.voice.followUpMs} min={0} max={20000} step={500} show={sec} on={(v) => up("voice", { followUpMs: v })} />}</>}
     <Check label="Speak replies" v={s.voice.speak} on={(v) => up("voice", { speak: v })} />
     <Row label="Voice"><select value={s.voice.voiceName} onChange={(e) => up("voice", { voiceName: e.target.value })}><option value="">Automatic</option>{voice.voices().map((v) => <option key={v.name}>{v.name}</option>)}</select></Row>
     <Row label="Address me as"><input defaultValue={s.voice.honorific} maxLength={20} placeholder="Nothing" onBlur={(e) => e.target.value !== s.voice.honorific && up("voice", { honorific: e.target.value.trim() })} /></Row>
+    <h3>Presentations</h3>
+    <Check label="Keep it short" help="Say only the most important part. Everything is still shown." v={s.desk.brief} on={(v) => up("desk", { brief: v })} />
+    <Check label="Don't say company figures aloud" help="Money and customer numbers are shown, not spoken, for when others can hear." v={s.desk.quietFigures} on={(v) => up("desk", { quietFigures: v })} />
+    <h3>Orion account</h3><Account />
     {!web && <><h3>Clapping</h3>
     <Check label="Clap to activate" help="Opens the assistant. On the holo desk, clears it." v={s.clap.enabled} on={(v) => up("clap", { enabled: v })} />
     <Row label="Pattern"><select value={s.clap.count} onChange={(e) => up("clap", { count: Number(e.target.value) as 1 | 2 | 3 })}><option value={1}>One clap</option><option value={2}>Two claps</option><option value={3}>Three claps</option></select></Row>

@@ -53,7 +53,7 @@ export type Phone = {
   /** Panels this device has something to show in. */
   panels: string[];
   mic?: (ended: (why: string) => void) => MicPort;
-  voice?: (cfg: () => Settings["voice"], onSpeaking: (on: boolean) => void, onSpoken: (id: number) => void) => VoicePort;
+  voice?: (cfg: () => Settings["voice"], onSpeaking: (on: boolean) => void, onSpoken: (id: number) => void, onWord: () => void) => VoicePort;
 };
 export interface Bridge extends Calls {
   phone?: Phone;

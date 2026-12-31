@@ -11,7 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Spoken replies with a voice stored on the phone. */
-class Speaker(context: Context, private val on: (Int, Boolean) -> Unit) {
+class Speaker(context: Context, private val on: (Int, Boolean) -> Unit, private val word: (Int) -> Unit) {
     private val started = CountDownLatch(1)
     @Volatile private var ok = false
     private val tts = TextToSpeech(context) { ok = it == TextToSpeech.SUCCESS; started.countDown() }
@@ -30,6 +30,7 @@ class Speaker(context: Context, private val on: (Int, Boolean) -> Unit) {
         tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(u: String) = on(u.toInt(), true)
+            override fun onRangeStart(u: String, start: Int, end: Int, frame: Int) = word(u.toInt())
             override fun onDone(u: String) = on(u.toInt(), false)
             @Deprecated("Required by the interface") override fun onError(u: String) = on(u.toInt(), false)
             override fun onError(u: String, code: Int) = on(u.toInt(), false)

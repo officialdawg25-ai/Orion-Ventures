@@ -10,7 +10,7 @@ export type DeskCommand =
 
 const TOPIC: [RegExp, Topic][] = [
   [/\b(?:costs?|spend(?:ing)?|spent|expenditures?|expenses?|budgets?)\b/, "costs"], [/\b(?:revenues?|sales|income|money|profits?|financ\w+|earnings|turnover)\b/, "finance"], [/\b(?:users?|customers?|sign ?ups?|members|engagement|students|audience)\b/, "users"],
-  [/\bagents?\b/, "agents"], [/\b(?:tasks?|approvals?|to ?dos?|pending)\b/, "tasks"], [/\b(?:data ?bases?|migrations?)\b/, "database"], [/\b(?:deploy(?:ment|ed|s)?s?|publish(?:ed)?|releases?)\b/, "deployment"], [/\b(?:architecture|diagrams?|structure|how (?:it|they) (?:is|are|was|were) (?:built|made))\b/, "architecture"],
+  [/\bagents?\b/, "agents"], [/\b(?:tasks?|approvals?|to ?dos?|pending)\b/, "tasks"], [/\b(?:data ?bases?|migrations?)\b/, "database"], [/\b(?:deploy(?:ment|ed|s)?s?|publish(?:ed)?|releases?|builds?)\b/, "deployment"], [/\b(?:architecture|diagrams?|structure|how (?:it|they) (?:is|are|was|were) (?:built|made))\b/, "architecture"],
   [/\b(?:errors?|issues?|problems?|alerts?|fail(?:ures?|ing|ed)?|incidents?|wrong|broken|faults?|needs? (?:me|attention|my attention))\b/, "errors"], [/\b(?:time ?lines?|milestones?|road ?map|history)\b/, "timeline"], [/\b(?:performance|speed|fast(?:er|est)?|slow(?:er|est)?|response times?|latency|up ?time)\b/, "performance"],
   [/\b(?:infrastructures?|hosting|servers?|systems?)\b/, "infrastructure"], [/\b(?:activity|activities|development|commits?|progress|changes|work)\b/, "activity"], [/\b(?:overview|summary|status|report|dashboard|doing|everything|figures|numbers|metrics)\b/, "overview"],
 ];
@@ -26,6 +26,8 @@ export function daysIn(s: string): number | null {
 }
 const clampDays = (n: number) => Math.max(1, Math.min(90, n));
 const ME = "(?:this|that|it|the|these|them|those|current)";
+/** Asking for something to be done to a company or its code is never answered with a picture of it. */
+const DO = /^(?:run|start|stop|restart|create|make|build|rebuild|deploy|redeploy|publish|roll ?back|search|look up|google|call|phone|text|message|e?mail|send|write|close|quit|play|delete|remove|commit|push|merge|install|uninstall|book|buy|pay|order|fix|repair|test|edit|change|move|rename|copy|clone|pull)\b(?! (?:up|the (?:chart|panel|window)))/;
 /** Only words about what is on show, so that "minimise Chrome" stays about Chrome. */
 const WINDOW = /^[a-z]+(?: (?:in|on|this|that|it|the|these|them|current|whole|panel|chart|view|report|window|section|dashboard|graph|diagram|presentation|card|table|full|screen|details?|detailed|bigger|larger|please))*$/;
 
@@ -34,7 +36,7 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
   const s = text.toLowerCase().replace(/[^\w\s'.-]+/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:(?:um|uh|okay|ok|so|and|please|can you|could you|would you|will you|i want you to|jarvis)\s+)+/, "").replace(/\s+(?:please|for me|sir)$/g, "").replace(/^(?:now|then)\s+/, "");
   if (!s) return null; const bs = mentioned(s), topic = topicIn(s), days = daysIn(s), subject = (codes: string[], t: Topic, o: Partial<Ask> = {}): DeskCommand => ({ t: "show", ask: { businesses: codes, topic: t, days: days ?? cx.days, ...(codes.length > 1 ? { compare: true } : {}), ...o } });
   // "Open the Noctra website" is for the browser.
-  if (bs.length && /\b(?:web ?site|site|app|application|page|github|repo(?:sitory)?)$/.test(s) && /^(?:open|launch|start|go to)\b/.test(s)) return null;
+  if (bs.length && /\b(?:web ?site|site|app|application|page|github|repo(?:sitory)?|project|folder|code)$/.test(s) && /^(?:open|launch|start|go to)\b/.test(s)) return null;
 
   if (open) {
     if (/^(?:continue|go on|carry on|resume|keep going|where were (?:we|you)|as you were(?: saying)?|finish(?: that)?)(?: (?:the )?(?:presentation|report|please))?$/.test(s)) return { t: "continue" };
@@ -53,7 +55,7 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
     if (/^compare\b/.test(s) && bs.length < 2 && /\b(?:last|previous|before|earlier|prior) ?(?:month|week|quarter|period|\d+ days)?\b/.test(s)) return subject(bs.length ? bs : cx.businesses.slice(0, 1), "activity", { versus: true, compare: undefined });
     if (days !== null && !bs.length && cx.businesses.length && (!topic || topic === "overview") && /^(?:show|just|only|make it|the|last|past|what about|how about|look at|give me|for|change)\b/.test(s)) return subject(cx.businesses, cx.topic);
   }
-  if (NOT.test(s)) return null;
+  if (NOT.test(s) || DO.test(s)) return null;
   const every = /\b(?:all|every|each|my|our|the|whole|entire)\b.*\b(?:business(?:es)?|compan(?:y|ies)|subsidiar(?:y|ies)|portfolio|ventures|group)\b|^(?:show )?(?:portfolio|businesses|companies)$/.test(s) && !/\b(?:this|that|which) (?:business|company)\b/.test(s);
   if (/^compare\b|\bcompare[ds]?\b|\bversus\b|\bvs\b|\bagainst\b|\bdifference between\b/.test(s)) {
     const them = bs.length > 1 ? bs : bs.length === 1 ? [...new Set([...cx.businesses.filter((c) => c !== bs[0]).slice(-1), bs[0]])] : every ? ALL : cx.businesses.length > 1 ? cx.businesses : cx.recent.slice(-2);

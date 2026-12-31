@@ -3,13 +3,13 @@ import { GestureEngine, type GestureEvent } from "../core/gestures";
 import type { RawHand, Side } from "../core/hand";
 import type { Region } from "../core/filter";
 import type { Pointer } from "../core/ipc";
-import { narrow, phone } from "./device";
+import { compact, narrow, phone } from "./device";
 import { APPROVE, HOLD_MS, inside, REJECT } from "../core/card";
-import { closePanel, get, live, openPanel, patchPanel, pending, set, top, type Item, type Menu, type PanelName, type PanelState } from "./store";
+import { closePanel, get, live, openPanel, patchPanel, pending, set, top, type Item, type Menu, type PanelName, type PanelState, type WindowName } from "./store";
 
 const INTERACTIVE = "button:not(:disabled),input,select,textarea,a,summary,[role=button],[data-slider]";
 type Hold = { from: number };
-type Grab = { kind: "panel"; name: PanelName; dx: number; dy: number } | { kind: "slider"; el: HTMLInputElement } | { kind: "item"; item: Item; started: boolean } | { kind: "menu" } | { kind: "empty" } | { kind: "press" } | { kind: "hold" };
+type Grab = { kind: "panel"; name: WindowName; dx: number; dy: number } | { kind: "slider"; el: HTMLInputElement } | { kind: "item"; item: Item; started: boolean } | { kind: "menu" } | { kind: "empty" } | { kind: "press" } | { kind: "hold" };
 
 /** The menu runs around the pinch like the one in the reference recording. */
 export const RADIAL = { rx: 205, ry: 138, dead: 62 };
@@ -20,7 +20,7 @@ export function hotSlot(dx: number, dy: number) { if (Math.hypot(dx, dy) < RADIA
 
 export class Interaction {
   engine = new GestureEngine();
-  private grabs: Partial<Record<Side, Grab>> = {}; private hold: Partial<Record<Side, Hold>> = {}; private resize: { name: PanelName; d: number; scale: number } | null = null;
+  private grabs: Partial<Record<Side, Grab>> = {}; private hold: Partial<Record<Side, Hold>> = {}; private resize: { name: WindowName; d: number; scale: number } | null = null;
   private vol = 0; private volBusy = false; private lastDown: { t: number; x: number; y: number } | null = null; private freeze: { x: number; y: number } | null = null; private pilot: Side | null = null; private wheel = { x: 0, y: 0 };
   onSample: ((p: { x: number; y: number }) => void) | null = null;
   constructor(private d: { pointer: (p: Pointer) => void; clear: () => void; holo: () => void; size: () => { w: number; h: number } }) {}
@@ -71,7 +71,7 @@ export class Interaction {
     else if (action === "volume" && name !== "three_adjust") this.volume(name === "three_swipe_left" ? -0.05 : 0.05);
     else if (action === "window_next" || action === "window_prev") {
       if (s.hidden) { if (s.desktop) void window.jarvis.run("keys.press", { key: "next_window" }, "gesture"); }
-      else if (s.view === "holo" && s.panels.length) { const l = [...s.panels].sort((a, b) => a.x - b.x), i = l.findIndex((x) => x.name === s.focus), n = l[(i + (action === "window_next" ? 1 : -1) + l.length) % l.length]; patchPanel(n.name, { z: top() }); set({ focus: n.name }); }
+      else if (s.view === "holo" && s.panels.some((x) => !x.min)) { const l = s.panels.filter((x) => !x.min).sort((a, b) => a.x - b.x), i = l.findIndex((x) => x.name === s.focus), n = l[(i + (action === "window_next" ? 1 : -1) + l.length) % l.length]; patchPanel(n.name, { z: top() }); set({ focus: n.name }); }
     } else if (action === "menu" && !s.hidden && s.view === "holo") this.d.clear();
   }
   /** Hand movement arrives in small steps. They are added up and sent one at a time, so the volume follows without a queue. */
@@ -90,7 +90,7 @@ export class Interaction {
     const sl = el?.closest<HTMLInputElement>("input[type=range]"); if (sl) { this.grabs[side] = { kind: "slider", el: sl }; return; }
     const it = el?.closest<HTMLElement>("[data-item]"); if (it) { this.grabs[side] = { kind: "item", item: JSON.parse(it.dataset.item!), started: false }; return; }
     const pn = el?.closest<HTMLElement>("[data-panel]");
-    if (pn) { const s = get().panels.find((q) => q.name === pn.dataset.panel); if (s) { const { w, h } = this.d.size(); this.grabs[side] = { kind: "panel", name: s.name, dx: s.x * w - x, dy: s.y * h - y }; patchPanel(s.name, { z: top() }); set({ focus: s.name }); this.pair(); return; } }
+    if (pn) { const s = get().panels.find((q) => q.name === pn.dataset.panel); if (s && get().full === s.name) { this.grabs[side] = { kind: "press" }; return; } if (s) { const r = pn.getBoundingClientRect(); this.grabs[side] = { kind: "panel", name: s.name, dx: r.left + r.width / 2 - x, dy: r.top + r.height / 2 - y }; patchPanel(s.name, { z: top() }); set({ focus: s.name }); this.pair(); return; } }
     this.grabs[side] = el?.closest(INTERACTIVE) || get().view !== "holo" || el?.closest("[data-solid]") ? { kind: "press" } : { kind: "empty" };
   }
   /** Both hands on one panel: spreading them enlarges it. */
@@ -101,7 +101,7 @@ export class Interaction {
   private gap(l: { x: number; y: number }, r: { x: number; y: number }) { const { w, h } = this.d.size(); return Math.max(40, Math.hypot((l.x - r.x) * w, (l.y - r.y) * h)); }
   private grab(side: Side, x: number, y: number) {
     const g = this.grabs[side]; if (!g) return;
-    if (g.kind === "panel") patchPanel(g.name, { grabbed: true });
+    if (g.kind === "panel") patchPanel(g.name, { grabbed: true, moved: true, ...(compact() ? { free: true } : {}) });
     else if (g.kind === "item") { g.started = true; set({ drag: { item: g.item, side } }); }
     else if (g.kind === "empty") { this.grabs[side] = { kind: "menu" }; const { w, h } = this.d.size(), ox = RADIAL.rx + 60, oy = RADIAL.ry + 30; set((s) => ({ menus: { ...s.menus, [side]: { x: Math.max(ox, Math.min(w - ox, x)), y: Math.max(oy, Math.min(h - oy, y)), hot: -1, from: { x, y } } } })); }
   }
@@ -131,7 +131,7 @@ export class Interaction {
   }
   /** Near an edge the menu opens beside the hand, so nothing counts as chosen until the hand has moved. */
   private chosen(m: Menu, x: number, y: number) { return Math.hypot(x - m.from.x, y - m.from.y) < 36 ? -1 : hotSlot(x - m.x, y - m.y); }
-  private regrab(side: Side, name: PanelName) { const p = live.pointers.find((q) => q.side === side), s = get().panels.find((q) => q.name === name), { w, h } = this.d.size(); if (p && s) this.grabs[side] = { kind: "panel", name, dx: (s.x - p.x) * w, dy: (s.y - p.y) * h }; }
+  private regrab(side: Side, name: WindowName) { const p = live.pointers.find((q) => q.side === side), s = get().panels.find((q) => q.name === name), { w, h } = this.d.size(); if (p && s) this.grabs[side] = { kind: "panel", name, dx: (s.x - p.x) * w, dy: (s.y - p.y) * h }; }
   private closeMenu(side: Side) { set((s) => { const m = { ...s.menus }; delete m[side]; return { menus: m }; }); }
   private cancel(side: Side) {
     const g = this.grabs[side]; delete this.grabs[side]; delete this.hold[side]; this.resize = null; if (get().approveHold) set({ approveHold: 0 });

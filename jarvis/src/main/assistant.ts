@@ -4,7 +4,7 @@ import { restrictedReason } from "../core/engine";
 import { soundsLike } from "../core/hearing";
 import { parse, stripWake, clean, type Parsed, type UiCommand } from "../core/intents";
 import type { Ai } from "./ai";
-import { Talk, withoutEcho } from "../core/desk/talk";
+import { overlap, Talk, withoutEcho } from "../core/desk/talk";
 import type { Presenter } from "../core/desk/presenter";
 
 export type Phase = "idle" | "listening" | "thinking" | "executing" | "approval" | "presenting";
@@ -83,11 +83,15 @@ export class Assistant {
   async hear(text: string, source: Source = "voice"): Promise<void> {
     // With an open conversation the microphone also hears JARVIS himself. Only what is left after taking that away was said by somebody.
     const own = this.talk.heard; if (source === "voice" && own && own !== this.question) { text = withoutEcho(text, own, this.talk.speaking); if (!text) return; }
+    // JARVIS must never answer his own question. An answer adds words of its own or is shorter than the question's.
+    if (source === "voice" && own && own === this.question && text.trim().split(/\s+/).length > 3 && overlap(text, own) >= 0.75) return;
     const t0 = Date.now(); if (this.greetTimer) { clearTimeout(this.greetTimer); this.greetTimer = null; }
     const pending = this.d.engine.pending(), { addressed, rest } = stripWake(text);
     let p = parse(rest, { pending: !!pending, phone: !!this.d.phone });
     const desk = this.d.desk, open = !!this.d.open?.(), ai = !!this.d.ai?.ready && this.d.aiEnabled(), wants = desk && !pending ? desk.understand(rest) : null, show = wants && (wants.t !== "continue" || desk!.canContinue || p.kind === "unknown") && p.kind !== "stop" ? wants : null;
     if (source === "voice" && !pending && !show && !addressed && p.kind === "unknown") p = await this.reheard(rest, p);
+    // Half-heard pieces of JARVIS's own sentence must never move anything.
+    if (source === "voice" && !pending && this.talk.speaking && !addressed && !show && p.kind !== "stop" && p.kind !== "unknown" && overlap(rest, own) >= 0.5) return;
     // Talk in the room that means nothing to JARVIS doesn't stop him, and isn't answered.
     if (source === "voice" && open && !addressed && !pending && !show && p.kind === "unknown" && !ai && !restrictedReason(rest)) { if (this.showing || this.talk.speaking) return; this.turn("user", text, { via: source }); this.turn("note", "I didn't recognise a request in that."); return; }
     if (!pending) this.interrupt();

@@ -17,7 +17,7 @@ describe("commands change the real computer", () => {
     expect(await ask("launch test terminal")).toBe("Test Terminal is open."); expect(d.windows().join()).toContain("Test_Terminal");
     await ask("switch to test terminal"); expect(d.sh("xdotool", ["getactivewindow", "getwindowname"])).toContain("Test_Terminal");
     expect(await ask("close test terminal")).toMatch(/Shall I go ahead/); await sleep(300); expect(d.windows().join()).toContain("Test_Terminal");
-    await sleep(500); await d.hear("Alright Jarvis, just go ahead"); await until(() => !d.windows().join().includes("Test_Terminal"), 6000, "the window to close");
+    await sleep(500); await d.hear("Alright Jarvis, just go ahead"); await until(() => !d.windows().join().includes("Test_Terminal"), 6000, "the window to close"); await until(async () => ((await exec("app.close")) as any).finishedAt && (await d.state((s) => s.phase === "idle" && s.turns.at(-1).role === "assistant")), 5000, "its report"); await sleep(150);
     expect((await exec("app.close")).approvedVia).toBe("voice");
   });
   it("saves a real screenshot", async () => { await ask("take a screenshot"); const dir = path.join(d.home, "Pictures", "Orion JARVIS"), f = readdirSync(dir)[0]; const b = readFileSync(path.join(dir, f)); expect(b.subarray(1, 4).toString()).toBe("PNG"); expect(b.readUInt32BE(16)).toBe(1600); });
