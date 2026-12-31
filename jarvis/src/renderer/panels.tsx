@@ -4,7 +4,9 @@ import type { WindowInfo } from "../core/host";
 import type { FileHit, Project } from "../main/files";
 import { here, phone } from "./device";
 import { Settings } from "./Settings";
-import { get, live, useStore, type Item, type PanelName } from "./store";
+import { SERVICES } from "../core/desk/watch";
+import { NAME } from "../core/trace";
+import { get, live, set as put, useStore, type Item, type PanelName } from "./store";
 
 const J = window.jarvis;
 async function read<T>(tool: string, args: object = {}): Promise<{ data: T | null; error: string }> { const e = await J.run(tool, args, "ui"); return e.status === "succeeded" ? { data: e.data as T, error: "" } : { data: null, error: e.result ?? e.error ?? "Not available" }; }
@@ -20,7 +22,14 @@ function System() {
   const s = useStore((x) => x.stats.at(-1)); if (!s) return <p className="empty">Reading sensors</p>; const b = s.power?.battery;
   const m = (l: string, v: string, pct?: number | null, k?: "cpuPct" | "memPct") => phone?.kind === "web" && v === "Not reported" ? null : <li key={l}><span>{l}</span><b>{v}</b>{k ? <Spark k={k} /> : pct != null ? <meter min={0} max={100} high={l === "Battery" ? 100 : 90} value={pct} /> : null}</li>;
   return <><ul className="metrics">{!phone && m("Processor", s.cpuPct == null ? "Not available" : `${Math.round(s.cpuPct)}% of ${s.cores} cores`, s.cpuPct, "cpuPct")}{m("Memory", s.memTotalGB ? `${s.memUsedGB} of ${s.memTotalGB} GB` : "Not reported", s.memTotalGB ? s.memPct : null, s.memTotalGB ? "memPct" : undefined)}{m(phone ? "Storage" : "Disk", s.disk ? `${Math.round(s.disk.freeGB)} GB free` : phone ? "Not reported" : "Not available", s.disk?.usedPct)}{m("Battery", b ? `${b.percent}%${b.charging ? ", charging" : ""}` : phone ? "Not reported" : "None", b?.percent)}{m("Temperature", s.power?.tempC != null ? `${Math.round(s.power.tempC)} °C` : "Not reported")}{m("Network", s.network.connected ? s.network.interfaces[0] ?? "Connected" : "Not connected")}{m(phone?.kind === "web" ? "Page open for" : "Running for", s.uptimeH < 1 ? `${Math.round(s.uptimeH * 60)} min` : s.uptimeH < 48 ? `${Math.round(s.uptimeH)} h` : `${Math.round(s.uptimeH / 24)} days`)}{m("This assistant", s.selfMemMB ? `${s.selfMemMB} MB${phone ? "" : `, ${s.selfCpuPct}%`}` : "Not reported")}</ul>
-    <button onClick={() => void J.hear(`What happened to my ${here}?`)}>Diagnose</button></>;
+    <Measured />
+    <div className="chips"><button onClick={() => void J.hear(`What happened to my ${here}?`)}>Diagnose</button>{phone && <button onClick={() => put({ settingsOpen: true })}>Settings</button>}</div></>;
+}
+/** What the interface measured about itself. A line is missing until there is a measurement. */
+function Measured() {
+  const [, tick] = useState(0), used = useStore((s) => s.aiUsed), limit = useStore((s) => s.settings?.ai.dailyTokens ?? 0), ai = useStore((s) => s.boot?.aiReady); useEffect(() => { const t = setInterval(() => !get().hidden && tick((n) => n + 1), live.unused ? 5000 : 2000); return () => clearInterval(t); }, []);
+  const l = SERVICES.flatMap((k) => { const s = live.service[k]; return s && !s.busy ? [[NAME[k], s.state === "ok" ? "Answered" : s.state === "denied" ? "Refused" : "No answer", Math.round((performance.now() - s.at) / 1000)] as const] : []; });
+  return <ul className="metrics">{live.fps > 0 && !live.unused && <li><span>Core</span><b>{live.fps} pictures a second, {["simple", "medium", "full"][live.tier]} detail</b></li>}{live.firstWords !== null && <li><span>Request to first word</span><b>{(live.firstWords / 1000).toFixed(1)} s</b></li>}{ai && <li><span>AI model today</span><b>{used.toLocaleString()}{limit ? ` of ${limit.toLocaleString()}` : ""} tokens</b></li>}{l.map(([n, w, s]) => <li key={n}><span>{n}</span><b>{w}, {s < 60 ? `${s} s` : `${Math.round(s / 60)} min`} ago</b></li>)}</ul>;
 }
 function Apps() {
   const [all, setAll] = useState<{ name: string; id: string }[] | null>(null), [q, setQ] = useState(""); useEffect(() => { void J.appIcons().then(setAll, () => setAll([])); }, []);
@@ -62,7 +71,7 @@ function Conversation() { const t = useStore((s) => s.turns), end = useRef<HTMLD
 export const WORD: Record<Execution["status"], string> = { awaiting_approval: "Waiting for you", executing: "Running", succeeded: "Done, checked", unverified: "Sent, not confirmed", failed: "Failed", denied: "Rejected", expired: "No answer", blocked: "Blocked" };
 function Activity() {
   const l = useStore((s) => s.execs), [full, setFull] = useState<Awaited<ReturnType<typeof J.audit>> | null>(null);
-  return <>{l.length ? <ul className="acts">{l.slice(0, 30).map((e) => <li key={e.id} className={e.status}><b>{e.title}</b><span>{WORD[e.status]}</span><small>{e.result && e.status !== "succeeded" ? e.result : e.source === "ai" ? "AI" : e.source === "ui" ? "screen" : e.source}<time title={e.id}>{new Date(e.requestedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time></small></li>)}</ul> : <p className="empty">Nothing has been done yet. Every action will be listed here with its result.</p>}
+  return <>{l.length ? <ul className="acts">{l.slice(0, 30).map((e) => <li key={e.id} className={e.status}><b>{e.title}</b><span>{e.readOnly && e.status === "succeeded" ? "Only read" : WORD[e.status]}</span><small>{e.result && e.status !== "succeeded" ? e.result : e.source === "ai" ? "AI" : e.source === "ui" ? "screen" : e.source}<time title={e.id}>{new Date(e.requestedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time></small></li>)}</ul> : <p className="empty">Nothing has been done yet. Every action will be listed here with its result.</p>}
     <button onClick={() => void J.audit().then(setFull)}>Check audit log</button>{full && <p className={full.verify.ok ? "good" : "error"} role="status">{full.verify.ok ? `${full.verify.entries} entries, none altered.` : `Entry ${full.verify.brokenAt} was altered.`}</p>}</>;
 }
 function ClockPanel() { const [t, setT] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => setT(new Date()), 1000); return () => clearInterval(i); }, []); return <div className="clock big"><b>{t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b><span>{t.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</span></div>; }
@@ -72,7 +81,7 @@ const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [
 function Tracking() {
   const c = useRef<HTMLCanvasElement>(null), n = useRef<HTMLDivElement>(null), v = useStore((s) => s.vision), cam = useStore((s) => s.camera);
   useEffect(() => { let empty = 0; const t = setInterval(() => { const el = c.current; if (!el || get().hidden) return; empty = live.hands.length ? 0 : empty + 1; if (empty > 2 && empty % 16) return; const g = el.getContext("2d")!, W = (el.width = el.clientWidth * 2), H = (el.height = el.clientHeight * 2); g.lineWidth = 3;
-    for (const h of live.hands) { g.strokeStyle = h.side === "Left" ? "#7fe3ff" : "#8fa9ff"; g.fillStyle = "#e8f4fa"; g.beginPath(); for (const [a, b] of BONES) { g.moveTo(h.image[a].x * W, h.image[a].y * H); g.lineTo(h.image[b].x * W, h.image[b].y * H); } g.stroke(); for (const p of h.image) g.fillRect(p.x * W - 3, p.y * H - 3, 6, 6); }
+    for (const h of live.hands) { g.strokeStyle = h.side === "Left" ? "#00e879" : "#00cdb5"; g.fillStyle = "#e8f4fa"; g.beginPath(); for (const [a, b] of BONES) { g.moveTo(h.image[a].x * W, h.image[a].y * H); g.lineTo(h.image[b].x * W, h.image[b].y * H); } g.stroke(); for (const p of h.image) g.fillRect(p.x * W - 3, p.y * H - 3, 6, 6); }
     if (n.current) n.current.textContent = live.pointers.map((p) => `${p.side}: ${p.pose.replace("_", " ")}, ${p.distanceM.toFixed(2)} m, turned ${Math.round(p.rollDeg)}°, confidence ${Math.round(p.score * 100)}%`).join("\n") || (get().camera === "on" ? "No hands in view" : ""); }, 60); return () => clearInterval(t); }, []);
   return <><canvas ref={c} className="hands" /><div ref={n} className="readout" /><p className="foot">{v ? `${v.fps} frames a second, ${v.inferMs} ms each on the ${phone ? "phone's " : ""}${v.delegate === "GPU" ? "graphics card" : "processor"}` : cam === "on" ? "Measuring" : "The camera is off."}</p></>;
 }

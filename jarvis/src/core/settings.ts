@@ -26,7 +26,7 @@ export const Settings = z.object({
   care: z.object({ restMin: z.number().min(0).max(120).default(5) }).prefault({}),
   clap: z.object({ enabled: z.boolean().default(true), sensitivity: z.number().min(0).max(1).default(0.5), count: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2) }).prefault({}),
   desktop: z.object({ pointer: z.boolean().default(false), openAtLogin: z.boolean().default(false), checkUpdates: z.boolean().default(true) }).prefault({}),
-  ai: z.object({ enabled: z.boolean().default(true), model: z.string().default("claude-opus-5-6"), effort: z.enum(["low", "medium", "high"]).default("low") }).prefault({}),
+  ai: z.object({ enabled: z.boolean().default(true), model: z.string().default("claude-opus-5-6"), effort: z.enum(["low", "medium", "high"]).default("low"), /** Companies the model may not read about. */ hidden: z.array(z.string().max(20)).max(8).default([]), /** May it be given money and member counts? */ figures: z.boolean().default(true), /** Tokens a day, counted here. 0 is no limit. */ dailyTokens: z.number().int().min(0).max(100_000_000).default(1_000_000) }).prefault({}),
   projectRoots: z.array(z.string()).default([]),
   projects: z.array(z.object({ name, path: z.string().min(1) })).default([]),
   workspaces: z.array(z.object({ name, apps: z.array(name).max(12).default([]), projects: z.array(name).max(6).default([]) })).default([]),

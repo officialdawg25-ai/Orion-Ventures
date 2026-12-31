@@ -40,6 +40,11 @@ export function answer(w: World, url: string, o: { method?: string; headers?: Re
       case "agent_model_runs": return json([{ agent_id: "g1", status: "succeeded", cost_usd: 0.12, started_at: iso(now - 2 * H) }, { agent_id: "g1", status: "failed", cost_usd: 0.02, started_at: iso(now - 30 * H) }]);
       case "ai_budgets": return json([{ monthly_cap_usd: 20, spent_usd: 3.4, reserved_usd: 0, period_start: "2026-12-01" }]);
       case "action_items": return json([{ task_ref: "TSK-000001", description: "Renew the domain", status: "in_progress", priority: "high", deadline: iso(now - D), updated_at: iso(now - D) }]);
+      case "portfolio_memberships": return json([{ role: "owner" }]);
+      case "corporate_memory": return json([{ kind: "decision", title: "Every app keeps its own database", body: "Companies are linked through Orion's read-only reports, not by merging their data.", sensitivity: "internal", source_type: "meeting", subsidiary_id: null, updated_at: iso(now - 3 * D) }, { kind: "fact", title: "VYBE tickets are sold in rand", body: "Prices include VAT.", sensitivity: "confidential", source_type: "manual", subsidiary_id: "s1", updated_at: iso(now - 9 * D) }]);
+      case "core_emails": return json([{ to_address: "partner@example.com", subject: "Venue agreement", status: "draft", error: "", created_at: iso(now - 4 * H), sent_at: null }, { to_address: "press@example.com", subject: "Launch date", status: "failed", error: "The mailbox refused it", created_at: iso(now - 30 * H), sent_at: null }]);
+      case "core_calendar_events": return json([{ title: "Investor call", starts_at: iso(now + 5 * H), ends_at: iso(now + 6 * H), all_day: false, fetched_at: iso(now - H) }]);
+      case "meetings": return json([{ title: "January planning", objective: "Agree the first quarter's priorities", status: "scheduled", scheduled_start: iso(now + 3 * D) }]);
       case "approval_requests": return json([{ summary: "Send the partner email", authority_level: 3, created_at: iso(now - H) }]);
     }
     return json({ message: `relation ${t} does not exist` }, 404);

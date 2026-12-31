@@ -9,6 +9,7 @@ import type { UiCommand } from "../core/intents";
 import type { Boot, KeyName, Overlay, Pointer, Push, SelfTest, SensorState, SpeechState } from "../core/ipc";
 import { listenMs, loadSettings, Settings } from "../core/settings";
 import { fetchNet } from "../core/desk/net";
+import { Budget } from "../core/budget";
 import { createDesk } from "./desk";
 import type { SpeechOut } from "../speech/worker";
 import { Ai } from "./ai";
@@ -39,7 +40,7 @@ const res = (...p: string[]) => (app.isPackaged ? path.join(process.resourcesPat
 const data = (...p: string[]) => path.join(app.getPath("userData"), ...p);
 
 let settings: Settings; let win: BrowserWindow, overlay: BrowserWindow, tray: Tray | null = null;
-let host: Host, engine: ActionEngine, ai: Ai, assistant: Assistant, audit: Audit, telemetry: Telemetry, built: ReturnType<typeof buildTools>, desk: ReturnType<typeof createDesk>;
+let host: Host, engine: ActionEngine, ai: Ai, budget: Budget, assistant: Assistant, audit: Audit, telemetry: Telemetry, built: ReturnType<typeof buildTools>, desk: ReturnType<typeof createDesk>;
 let speech: UtilityProcess | null = null; let speechCrashes = 0;
 const sp: SpeechState = { ready: false, error: null, listening: false, vad: false, loadMs: null };
 let sensors: SensorState = { camera: false, mic: false }, desktop = false, locked = false, quitting = false, visible = false;
@@ -89,7 +90,7 @@ function syncOverlay() { if (!overlay || overlay.isDestroyed()) return; if (!vis
 
 function createWindows() {
   const b = screen.getPrimaryDisplay().bounds;
-  win = new BrowserWindow({ ...b, ...(TEST ? { width: 1600, height: 900 } : {}), show: false, frame: false, backgroundColor: "#05080c", title: "Orion JARVIS", icon: path.join(root, "renderer", "icon.png"), webPreferences: webPreferences() });
+  win = new BrowserWindow({ ...b, ...(TEST ? { width: 1600, height: 900 } : {}), show: false, frame: false, backgroundColor: "#030506", title: "Orion JARVIS", icon: path.join(root, "renderer", "icon.png"), webPreferences: webPreferences() });
   overlay = new BrowserWindow({ ...b, show: false, frame: false, transparent: true, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, alwaysOnTop: true, title: "Orion JARVIS overlay", webPreferences: webPreferences() });
   overlay.setIgnoreMouseEvents(true); overlay.setContentProtection(false);
   void win.loadURL(`jarvis://app/index.html${TEST ? "#test" : ""}`); void overlay.loadURL("jarvis://app/overlay.html");
@@ -163,13 +164,13 @@ function init() {
     devices, github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
     projectRoots, ownPid: process.pid });
   reports = dir("documents");
-  desk = createDesk({ net, readings: kept("readings.json"), memory: kept("desk.json"), vault, save: saveReport, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), ui });
+  desk = createDesk({ net, readings: kept("readings.json"), memory: kept("desk.json"), vault, save: saveReport, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), reading: (v) => push({ ch: "read", v }), ui });
   engine = new ActionEngine([...built.tools, ...desk.tools], { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
   loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
-  ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
+  budget = new Budget(kept("budget.json"), () => settings.ai.dailyTokens); ai = new Ai(engine, () => settings.ai, "computer", { budget, tell: (v) => push({ ch: "read", v }) }); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
     engine, ai, knowsApp: async (n) => !!best(n, await host.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (text, id) => push({ ch: "say", v: { id, text } }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
-    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech?.postMessage({ t: "reset" }), desk: desk.presenter, voiceActive: () => sp.vad,
+    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech?.postMessage({ t: "reset" }), desk: desk.presenter, ownWorkspace: (n) => !!best(n, settings.workspaces, (w) => w.name, 0.72), voiceActive: () => sp.vad,
   });
   void desk.orion.start();
 }
@@ -188,7 +189,7 @@ async function selfTest(): Promise<SelfTest[]> {
 
 const str = (v: unknown, n = 2000) => { if (typeof v !== "string" || v.length > n) throw new Error("bad argument"); return v; };
 const calls: Record<string, (...a: any[]) => unknown> = {
-  boot: async (): Promise<Boot> => ({ platform: host.platform, version: app.getVersion(), settings, checks: await selfTest(), aiReady: ai.ready, canStoreKey: safeStorage.isEncryptionAvailable(), firstRun: !settings.onboarded, keys: { github: !!secrets.github, home: !!secrets.home } }),
+  boot: async (): Promise<Boot> => ({ platform: host.platform, version: app.getVersion(), settings, checks: await selfTest(), aiReady: ai.ready, canStoreKey: safeStorage.isEncryptionAvailable(), firstRun: !settings.onboarded, aiUsed: budget.spent, keys: { github: !!secrets.github, home: !!secrets.home } }),
   saveSettings: (p: unknown) => {
     const next = Settings.parse({ ...settings, ...(p as object) }); if (next.homeUrl && !homeUrl(next.homeUrl)) next.homeUrl = settings.homeUrl; const old = settings; settings = next; writeSettings();
     if (old.voice.wakeSensitivity !== next.voice.wakeSensitivity) speech?.postMessage({ t: "init", models: res("models"), tmp: data("tmp"), wake: next.voice.wakeSensitivity, clap: next.clap });

@@ -5,7 +5,7 @@ import type { Region } from "../core/filter";
 import type { Pointer } from "../core/ipc";
 import { compact, narrow, phone } from "./device";
 import { APPROVE, HOLD_MS, inside, REJECT } from "../core/card";
-import { closePanel, get, live, openPanel, patchPanel, pending, set, top, type Item, type Menu, type PanelName, type PanelState, type WindowName } from "./store";
+import { closePanel, get, here, live, openPanel, rest, patchPanel, pending, set, top, type Item, type Menu, type PanelName, type PanelState, type WindowName } from "./store";
 
 const INTERACTIVE = "button:not(:disabled),input,select,textarea,a,summary,[role=button],[data-slider]";
 type Hold = { from: number };
@@ -71,7 +71,7 @@ export class Interaction {
     else if (action === "volume" && name !== "three_adjust") this.volume(name === "three_swipe_left" ? -0.05 : 0.05);
     else if (action === "window_next" || action === "window_prev") {
       if (s.hidden) { if (s.desktop) void window.jarvis.run("keys.press", { key: "next_window" }, "gesture"); }
-      else if (s.view === "holo" && s.panels.some((x) => !x.min)) { const l = s.panels.filter((x) => !x.min).sort((a, b) => a.x - b.x), i = l.findIndex((x) => x.name === s.focus), n = l[(i + (action === "window_next" ? 1 : -1) + l.length) % l.length]; patchPanel(n.name, { z: top() }); set({ focus: n.name }); }
+      else if (s.view === "holo" && here(s).some((x) => !x.min)) { const l = here(s).filter((x) => !x.min).sort((a, b) => a.x - b.x), i = l.findIndex((x) => x.name === s.focus), n = l[(i + (action === "window_next" ? 1 : -1) + l.length) % l.length]; patchPanel(n.name, { z: top() }); set({ focus: n.name }); }
     } else if (action === "menu" && !s.hidden && s.view === "holo") this.d.clear();
   }
   /** Hand movement arrives in small steps. They are added up and sent one at a time, so the volume follows without a queue. */
@@ -90,7 +90,7 @@ export class Interaction {
     const sl = el?.closest<HTMLInputElement>("input[type=range]"); if (sl) { this.grabs[side] = { kind: "slider", el: sl }; return; }
     const it = el?.closest<HTMLElement>("[data-item]"); if (it) { this.grabs[side] = { kind: "item", item: JSON.parse(it.dataset.item!), started: false }; return; }
     const pn = el?.closest<HTMLElement>("[data-panel]");
-    if (pn) { const s = get().panels.find((q) => q.name === pn.dataset.panel); if (s && get().full === s.name) { this.grabs[side] = { kind: "press" }; return; } if (s) { const r = pn.getBoundingClientRect(); this.grabs[side] = { kind: "panel", name: s.name, dx: r.left + r.width / 2 - x, dy: r.top + r.height / 2 - y }; patchPanel(s.name, { z: top() }); set({ focus: s.name }); this.pair(); return; } }
+    if (pn) { const s = get().panels.find((q) => q.name === pn.dataset.panel); if (s && get().full === s.name) { this.grabs[side] = { kind: "press" }; return; } if (s?.pin) { this.grabs[side] = { kind: "press" }; return; } if (s) { const r = pn.getBoundingClientRect(); this.grabs[side] = { kind: "panel", name: s.name, dx: r.left + r.width / 2 - x, dy: r.top + r.height / 2 - y }; patchPanel(s.name, { z: top() }); set({ focus: s.name }); this.pair(); return; } }
     this.grabs[side] = el?.closest(INTERACTIVE) || get().view !== "holo" || el?.closest("[data-solid]") ? { kind: "press" } : { kind: "empty" };
   }
   /** Both hands on one panel: spreading them enlarges it. */
@@ -124,7 +124,7 @@ export class Interaction {
   }
   private up(side: Side, x: number, y: number) {
     const g = this.grabs[side]; delete this.grabs[side]; delete this.hold[side]; if (!g) return;
-    if (g.kind === "panel") { patchPanel(g.name, { grabbed: false }); this.resize = null; const o = this.grabs[side === "Left" ? "Right" : "Left"]; if (o?.kind === "panel" && o.name === g.name) this.regrab(side === "Left" ? "Right" : "Left", o.name); }
+    if (g.kind === "panel") { const held = get().panels.find((q) => q.name === g.name)?.grabbed; patchPanel(g.name, { grabbed: false }); this.resize = null; if (held) rest(g.name); const o = this.grabs[side === "Left" ? "Right" : "Left"]; if (o?.kind === "panel" && o.name === g.name) this.regrab(side === "Left" ? "Right" : "Left", o.name); }
     if (g.kind === "slider") g.el.dispatchEvent(new Event("change", { bubbles: true }));
     if (g.kind === "item" && g.started) { const z = document.elementsFromPoint(x, y).map((e) => e.closest<HTMLElement>("[data-drop]")).find(Boolean); set({ drag: null }); if (z) z.dispatchEvent(new CustomEvent("jarvis-drop", { detail: g.item })); }
     if (g.kind === "menu") { const m = get().menus[side]; const hot = m ? this.chosen(m, x, y) : -1; this.closeMenu(side); if (m && hot >= 0) { const { w, h } = this.d.size(); openPanel(MENU[hot], { x: clamp(x / w, 0.14, 0.86), y: clamp(y / h, 0.22, 0.78) }); } }
@@ -139,11 +139,11 @@ export class Interaction {
     if (get().hidden && this.pilot === side) { this.freeze = null; this.d.pointer({ k: "up" }); }
   }
   private click(x: number, y: number) {
-    const el = this.target(x, y); if (!el) return; const a = el.closest<HTMLElement>("[data-approve]");
+    const el: Element | null = this.target(x, y); if (!el) return; const a = el.closest<HTMLElement>("[data-approve]");
     if (a) { void window.jarvis.approve("pinch"); return; }
     if (el instanceof HTMLInputElement && el.type === "range") return;
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus();
-    el.click(); ripple(x, y);
+    if (el instanceof HTMLElement) el.click(); else el.dispatchEvent(new MouseEvent("click", { bubbles: true })); ripple(x, y);
   }
   private scroll(x: number, y: number, dx: number, dy: number) {
     let el = document.elementFromPoint(x, y) as HTMLElement | null;

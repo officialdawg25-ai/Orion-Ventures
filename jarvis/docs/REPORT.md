@@ -225,3 +225,38 @@ speech or text -> understand (rules, no AI needed) -> presenter -> parts, one af
 | Trends of members and sales | PROPOSED. Orion keeps only the newest report, so there is no history to draw |
 | The AI's own answers | PARTIAL. Streaming is tested against a stand-in. No Claude API key was available |
 | Saving a report on Android 8 and 9 | Not offered. It would need an extra permission |
+
+## 9. The Orion Intelligence Interface (version 0.6.0)
+
+The state before the change is in [OII_AUDIT.md](OII_AUDIT.md). Nothing was replaced: the same presenter, action engine, sign-in and reader carry the new interface.
+
+| Part | What drives it |
+|---|---|
+| The core (`core3d.ts`, `state.ts`) | Being idle, listening, thinking, investigating, executing, speaking, warning and offline each come from an event in the app. The microphone's level is measured. The voices give no loudness, so while speaking the core moves with the start of each word |
+| Activity list (`trace.ts`) | Requests as they start and end (`desk/watch.ts`), finished parts, actions. "Completed" needs every part to have got an answer; otherwise it says partially completed, failed or stopped |
+| Workspaces (`desk/requests.ts`) | Five fixed sets of parts, each read from the existing sources |
+| Windows (`layout.ts`) | A window is placed beside others while there is room, and never outside its area or over the controls |
+| Evidence (`desk/build.ts`) | Checked, interpretation, contradiction, unknown. Only a checked finding can have high confidence |
+
+**Access.** The person's rights are Orion's: its database decides what a signed-in person may read, and JARVIS adds no second sign-in or copy. `desk/access.ts` limits the *AI*: companies that are switched off, company figures if switched off, and always Learnora's member figures. These are also left out of saved reports. This limit is kept on the device and is not a substitute for the database's rules. The AI has a daily token limit and 20 requests a minute, counted per device.
+
+**Measured** on a shared 4-core Linux machine without a graphics card, in Chromium, against stand-in services that answer at once. These are not figures for a phone.
+
+| | Pixel 7 size | Galaxy S9+ size, processor 4 times slower, 200 kB/s, 150 ms | Desktop 1440 x 900 |
+|---|---|---|---|
+| First paint | 0.2 s | 6.4 s | 0.2 s |
+| Command sent to the desk on screen | 50 ms | 239 ms | 58 ms |
+| Command sent to the first finished part | 0.2 s | 0.5 s | 0.6 s |
+| Pictures a second with the desk open | 30 | 30 | 26 |
+| Script memory | 13 MB | 13 MB | 19 MB |
+
+The home screen appears 0.65 s after opening where the browser has voices. Without any it takes 3 s, because JARVIS waits for them and then says that they are missing. Unused, the page draws 1 picture a second. 60 a second is the goal on a device with a graphics chip and has not been seen on one. The Linux desktop app used 449 MB idle and 1,276 MB with camera, microphone and desk open.
+
+| Not done, or not known | Why |
+|---|---|
+| A real phone, a small-memory phone, 60 pictures a second | No device was available. GitHub runs the app on an Android emulator |
+| Time to the AI's first word | No Claude API key was available |
+| Members, sales, costs, forecast, bank, server load | No source, or Orion's database has no rows. The parts say so |
+| The green logo and the visual references | Neither was supplied. The core and icon repeat the existing icon's shapes in Orion's green |
+| Rights per company for several people | Needs rules in Orion's database, which was not changed |
+| Some speech tests on Linux | They depend on timing. Version 0.5.0 and this version each failed one of two runs on the test machine |

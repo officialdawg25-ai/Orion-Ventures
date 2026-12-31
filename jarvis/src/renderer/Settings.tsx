@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ACTIONS, DEFAULT_GESTURES, GESTURES, type GestureName } from "../core/gestures";
 import { DEFAULT_REGION } from "../core/filter";
+import { BUSINESSES } from "../core/desk/businesses";
 import type { KeyName } from "../core/ipc";
 import type { Settings as S } from "../core/settings";
 import { save, voice } from "./app-core";
@@ -24,6 +25,7 @@ function Range({ label, help, v, min, max, step = 0.05, on, show }: { label: str
 }
 
 export function Settings() {
+  const aiUsed = useStore((x) => x.aiUsed);
   const s = useStore((x) => x.settings)!, boot = useStore((x) => x.boot), [dev, setDev] = useState<MediaDeviceInfo[]>([]), cam = useStore((x) => x.camera), mic = useStore((x) => x.mic);
   useEffect(() => { void navigator.mediaDevices.enumerateDevices().then(setDev); }, [cam, mic]);
   const up = <K extends keyof S>(k: K, p: Partial<S[K]>) => void save({ [k]: { ...(s[k] as object), ...p } } as Partial<S>), g = s.gestures as S["gestures"] & typeof DEFAULT_GESTURES;
@@ -68,6 +70,9 @@ export function Settings() {
     {GESTURES.map((n) => { const c = choices(n); return <Row key={n} label={G[n]}>{c.length === 1 ? <em>{A[c[0]]}</em> : <select value={g.map[n]} onChange={(e) => up("gestures", { map: { ...g.map, [n]: e.target.value } } as never)}>{c.map((a) => <option key={a} value={a}>{A[a]}</option>)}</select>}</Row>; })}
     {web ? <><h3>AI conversation</h3><p>Not offered in a browser, because a web page can't keep a key safe. The Android and Windows apps can.</p></> : <><h3>AI conversation</h3><AiKey ready={boot?.aiReady ?? false} can={boot?.canStoreKey ?? false} />
     <Check label="Use AI for open questions" help={`What you say, and the results of actions, are then sent to Anthropic. Everyday commands stay on this ${here}.`} v={s.ai.enabled} on={(v) => up("ai", { enabled: v })} />
+    <Check label="AI may see company figures" help="Money and member counts from your Orion account. Learnora's member figures are never sent, whatever is set here." v={s.ai.figures} on={(v) => up("ai", { figures: v })} />
+    <Row label="Daily AI limit" help={`Used today: ${aiUsed.toLocaleString()} tokens. Counted on this ${here}.`}><select value={s.ai.dailyTokens} onChange={(e) => up("ai", { dailyTokens: Number(e.target.value) })}>{[...new Set([200_000, 1_000_000, 5_000_000, 0, s.ai.dailyTokens])].map((n) => <option key={n} value={n}>{n ? `${n.toLocaleString()} tokens` : "No limit"}</option>)}</select></Row>
+    <div className="row"><span>AI may read about<small>A company that is off is never described to the AI model. Direct commands still show it to you.</small></span><div className="chips">{BUSINESSES.map((b) => { const on = !s.ai.hidden.includes(b.code); return <button key={b.code} aria-pressed={on} onClick={() => up("ai", { hidden: on ? [...s.ai.hidden, b.code] : s.ai.hidden.filter((x) => x !== b.code) })}>{b.name}</button>; })}</div></div>
     <Row label="Thinking"><select value={s.ai.effort} onChange={(e) => up("ai", { effort: e.target.value as "low" })}><option value="low">Quick</option><option value="medium">Balanced</option><option value="high">Thorough</option></select></Row></>}
     {!phone && <><h3>Projects and workspaces</h3>
     <ul className="rows">{s.projectRoots.map((p) => <li key={p}><span>{p}</span><button className="quiet" onClick={() => void save({ projectRoots: s.projectRoots.filter((x) => x !== p) })}>Remove</button></li>)}</ul>

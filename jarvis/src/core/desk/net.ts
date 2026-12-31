@@ -38,6 +38,8 @@ export class Reader {
       const x: Kept = { at: this.now(), value: await p }; this.kept.set(k, x); this.write(); return src(x, ok);
     } catch (e) { if (!had || (e instanceof Unavailable && e.signIn)) throw e; return src(had, "cached", `Couldn't refresh: ${why(e)}`); }
   }
+  /** How much is remembered on this device, and since when. Figures that need a sign-in are not in it. */
+  get stored() { const l = [...this.kept].filter(([k]) => !k.startsWith("!")).map(([, v]) => v.at); return { count: l.length, oldest: l.length ? Math.min(...l) : null }; }
   forget(secretOnly = false) { for (const k of [...this.kept.keys()]) if (!secretOnly || k.startsWith("!")) this.kept.delete(k); if (!secretOnly) this.write(); }
   /** Everything read before now has to be read again. */
   refresh() { this.since = this.now(); }

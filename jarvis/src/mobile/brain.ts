@@ -5,6 +5,8 @@ import type { UiCommand } from "../core/intents";
 import { best } from "../core/match";
 import type { Boot, Bridge, Phone, Push, SelfTest, SpeechState } from "../core/ipc";
 import { listenMs, loadSettings, Settings } from "../core/settings";
+import { Budget } from "../core/budget";
+import type { Reading } from "../core/desk/watch";
 import type { Net } from "../core/desk/net";
 import type { Vault } from "../core/desk/orion";
 import type { Save } from "../core/desk/tools";
@@ -22,7 +24,7 @@ export type Parts = {
   device: Device; phone: Phone; version: string; store: Pick<Storage, "getItem" | "setItem">; speech: (on: (e: SpeechEvent) => void, voice: Settings["voice"]) => Speech;
   net: Net; vault: Vault; save: Save;
   checks: (sp: SpeechState) => Promise<SelfTest>[]; hide?: () => void; sensors?: (on: boolean) => void;
-  ai?: { ready: boolean; make: (e: ActionEngine, o: () => Settings["ai"]) => Promise<Ai>; setKey: (k: string | null) => Promise<{ ok: boolean; message: string }> };
+  ai?: { ready: boolean; make: (e: ActionEngine, o: () => Settings["ai"], w: ConstructorParameters<typeof Ai>[3]) => Promise<Ai>; setKey: (k: string | null) => Promise<{ ok: boolean; message: string }> };
 };
 const KEY = "jarvis.settings";
 export const check = async (name: string, f: () => Promise<string>): Promise<SelfTest> => { try { return { name, ok: true, detail: await f() }; } catch (e) { return { name, ok: false, detail: e instanceof Error ? e.message : String(e) }; } };
@@ -39,7 +41,8 @@ export function createBridge(p: Parts): Bridge {
     const id = ++seq, t = setTimeout(() => { waits.delete(id); r("The interface didn't respond."); }, 15000); waits.set(id, (s) => { clearTimeout(t); waits.delete(id); r(s); }); push({ ch: "ui", v: { id, command } });
   });
   let ai: Ai | null = null, assistant: Assistant;
-  const desk = createDesk({ net: p.net, readings: kept("jarvis.readings"), memory: kept("jarvis.desk"), vault: p.vault, save: p.save, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), ui }), tools = [...buildPhoneTools(p.device), ...desk.tools];
+  const desk = createDesk({ net: p.net, readings: kept("jarvis.readings"), memory: kept("jarvis.desk"), vault: p.vault, save: p.save, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), reading: (v) => push({ ch: "read", v }), ui }), tools = [...buildPhoneTools(p.device), ...desk.tools];
+  const budget = new Budget(kept("jarvis.budget"), () => settings.ai.dailyTokens), eye = { budget, tell: (v: Reading) => push({ ch: "read", v }) };
   const engine: ActionEngine = new ActionEngine(tools, { audit: (e) => void audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); } });
   const speech = p.speech((e) => {
     if (e.t === "loading") state({ ready: false, listening: false, vad: false }); else if (e.t === "ready") state({ ready: true, error: null, loadMs: e.ms }); else if (e.t === "error") state({ error: e.message }); else if (e.t === "vad") state({ vad: e.active }); else if (e.t === "listening") state({ listening: e.on });
@@ -58,14 +61,14 @@ export function createBridge(p: Parts): Bridge {
   return {
     phone: p.phone,
     async boot(): Promise<Boot> {
-      if (p.ai?.ready) ai = await p.ai.make(engine, () => settings.ai); void stats(); void desk.orion.start();
+      if (p.ai?.ready) ai = await p.ai.make(engine, () => settings.ai, eye); void stats(); void desk.orion.start();
       const checks = await Promise.all([...p.checks(sp), check("Activity log", async () => { const v = await audit.verify(); if (!v.ok) throw new Error(`Altered at entry ${v.brokenAt}`); return `${v.entries} entries, intact`; }), ...(p.ai ? [check("AI conversation", async () => { if (!ai?.ready) throw new Error("Not connected (optional)"); return settings.ai.model; })] : [])]);
-      return { platform: p.device.kind, version: p.version, settings, checks, aiReady: !!ai?.ready, canStoreKey: !!p.ai, firstRun: !settings.onboarded };
+      return { platform: p.device.kind, version: p.version, settings, checks, aiReady: !!ai?.ready, canStoreKey: !!p.ai, firstRun: !settings.onboarded, aiUsed: budget.spent };
     },
     async saveSettings(x) { settings = Settings.parse({ ...settings, ...x }); p.store.setItem(KEY, JSON.stringify(settings)); clap.cfg = { ...clap.cfg, ...settings.clap }; speech.configure?.(settings.voice); push({ ch: "settings", v: settings }); return settings; },
     async setAiKey(k) {
       if (!p.ai) return { ok: false, message: "AI conversation isn't available here." }; if (k !== null && !/^sk-ant-[\w-]{20,}$/.test(k.trim())) return { ok: false, message: "That doesn't look like a Claude API key. It starts with sk-ant-." };
-      const r = await p.ai.setKey(k?.trim() ?? null); if (r.ok) ai = k === null ? null : await p.ai.make(engine, () => settings.ai); return r;
+      const r = await p.ai.setKey(k?.trim() ?? null); if (r.ok) ai = k === null ? null : await p.ai.make(engine, () => settings.ai, eye); return r;
     },
     setKey: async () => ({ ok: false, message: "That is for the Windows version." }), arrived: async () => assistant.arrived(),
     run: (t, a, s) => assistant.run(t, a, s === "gesture" ? "gesture" : "ui"), hear: (t) => assistant.hear(t, "ui"), approve: async (v) => assistant.approve(v), reject: async () => assistant.reject(), interrupt: async () => assistant.interrupt(),

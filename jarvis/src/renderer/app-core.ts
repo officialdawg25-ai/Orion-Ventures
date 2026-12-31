@@ -10,11 +10,14 @@ import { Presence } from "../core/presence";
 import { compact, phone } from "./device";
 import { Mic } from "./sensors/mic";
 import { Voice } from "./sensors/voice";
-import { closePanel, deskEvent, get, lastOpen, live, openPanel, PANELS, pending, putExec, set, type PanelName } from "./store";
+import { ALL } from "../core/desk/businesses";
+import { MODES, type Mode } from "../core/desk/types";
+import { begin, finish, onDesk, onExecution, onReading, settle, type Trace } from "../core/trace";
+import { closePanel, deskEvent, get, lastOpen, live, openPanel, PANELS, pending, putExec, set, stage, viewId, type PanelName } from "./store";
 
 const J = window.jarvis;
 export const ui = new Interaction({ pointer: (p) => J.pointer(p), clear: () => clearDesk(), holo: () => void openHolo(), size: () => ({ w: innerWidth, h: innerHeight }) });
-const spoken = [() => get().settings!.voice, (on: boolean) => { J.speaking(on); set({ speaking: on }); }, (id: number) => { linger(); J.spoke(id); }, () => { live.word = performance.now(); }] as const;
+const spoken = [() => get().settings!.voice, (on: boolean) => { J.speaking(on); set({ speaking: on }); if (on && asked && live.firstWords === null) live.firstWords = Math.round(performance.now() - asked); }, (id: number) => { linger(); J.spoke(id); }, () => { live.word = performance.now(); }] as const;
 export const voice: VoicePort = phone?.voice?.(...spoken) ?? new Voice(...spoken);
 
 export const camera = new Camera((m) => {
@@ -63,14 +66,22 @@ export async function save(p: Partial<Settings>) {
   if (camera.stream) { if (old.camera.deviceId !== next.camera.deviceId || old.camera.delegate !== next.camera.delegate) { camera.stop(); await startCamera(); } else pace(); }
   if (mic.on && old.voice.deviceId !== next.voice.deviceId) { stopMic(); await startMic(); }
 }
-export function clearDesk() { if (get().panels.length) set((s) => ({ panels: [], focus: null, full: null, ripple: s.ripple + 1 })); void J.desk({ t: "clear" }); }
+export function clearDesk() { if (get().panels.length) set((s) => ({ panels: s.panels.filter((p) => p.pin && !viewId(p.name)), focus: null, full: null, ws: null, ripple: s.ripple + 1 })); void J.desk({ t: "clear" }); }
+/** Goes to a workspace. One that is already on the desk comes back as it was left; a new one is read. Null is the open desk. */
+export function goWorkspace(m: Mode | null) {
+  showDesk(); set({ full: null, sheet: null }); if (!m) { set({ ws: null }); return; }
+  const v = get().desk.views.findLast((x) => x.ask.mode === m); if (!v) { void J.desk({ t: "show", businesses: ALL, topic: "overview", mode: m }); return; }
+  set({ ws: m }); openPanel(`view:${v.id}`); void J.desk({ t: "select", id: v.id });
+}
+/** The next or the previous of the places that are in use, or of all five when none is. */
+export function stepWorkspace(by: 1 | -1) { const s = get(), used = MODES.filter((m) => s.panels.some((p) => p.ws === m)), l: (Mode | null)[] = used.length ? [null, ...used] : [null, ...MODES], i = l.indexOf(s.ws); goWorkspace(l[(i + by + l.length) % l.length]); }
 /** Shows the desk. The camera is a separate matter: a presentation doesn't need it. */
 export function showDesk() {
   if (get().view === "holo") return; set((s) => ({ view: "holo", settingsOpen: false, ripple: s.ripple + 1 })); void J.desk({ t: "visible", on: true });
 }
 export async function openHolo(): Promise<string | null> {
   if (get().view === "holo") return null; showDesk();
-  if (!get().panels.length) { const l = lastOpen(); if (l.length) for (const n of compact() ? l.slice(-1) : l) openPanel(n); else if (!compact()) { openPanel("system", { x: 0.17, y: 0.33 }, "default"); openPanel("clock", { x: 0.83, y: 0.22 }, "default"); } }
+  if (!get().panels.length) { const l = lastOpen(); if (l.length) for (const n of compact() ? l.slice(-1) : l) openPanel(n); else if (!compact()) { const a = stage(), at = (x: number, y: number) => ({ x: (a.x + a.w * x) / innerWidth, y: (a.y + a.h * y) / innerHeight }); openPanel("system", at(0.3, 0.32), "default"); openPanel("clock", at(0.78, 0.24), "default"); } }
   return get().settings!.camera.allowed ? startCamera() : "The holo desk is open, but the camera isn't allowed yet, so I can't see your hands.";
 }
 export function closeHolo() { set({ view: "hud", menus: {}, drag: null, full: null, sheet: null }); void J.desk({ t: "visible", on: false }); if (!get().settings!.camera.autoStart && !guards()) stopCamera(); }
@@ -107,17 +118,22 @@ function sendOverlay() {
 function linger(ms = 2500) { clearTimeout(capTimer); capTimer = window.setTimeout(() => set({ caption: "" }), ms); }
 let capTimer = 0; function caption(text: string) { set({ caption: text }); clearTimeout(capTimer); capTimer = window.setTimeout(() => set({ caption: "" }), 3500 + text.length * 70); }
 
+/** Keeps the activity trace in step with what really happens. */
+const trace = (f: (t: Trace, now: number) => Trace) => { const t = get().trace; if (t) { const n = f(t, Date.now()); if (n !== t) set({ trace: n }); } };
+let asked = 0; // when the latest request came in
+
 export async function boot() {
   let resume = { camera: false, mic: false };
   J.on((p) => {
     switch (p.ch) {
-      case "phase": set({ phase: p.v }); break;
-      case "turn": if (p.v.role === "user") used(); set((s) => ({ turns: (s.turns.some((t) => t.id === p.v.id) ? s.turns.map((t) => (t.id === p.v.id ? p.v : t)) : [...s.turns, p.v]).slice(-60) })); break;
-      case "exec": { const isNew = p.v.status === "awaiting_approval" && pending(get())?.id !== p.v.id; if (isNew) ui.approvalAppeared(); if (!(p.v.readOnly && p.v.source === "ui")) putExec(p.v); if (p.v.status !== "awaiting_approval" && get().approveHold) set({ approveHold: 0 }); break; }
+      case "phase": set({ phase: p.v }); if (p.v === "idle") trace(settle); break;
+      case "read": { const r = p.v, o = live.service[r.to] ?? { busy: 0, at: 0, state: "ok" as const }; live.service[r.to] = r.state === "open" ? { ...o, busy: o.busy + 1, at: performance.now() } : { busy: Math.max(0, o.busy - 1), at: performance.now(), state: r.state }; if (r.used !== undefined) set({ aiUsed: r.used }); trace((t) => onReading(t, r)); break; }
+      case "turn": if (p.v.role === "user") { used(); asked = performance.now(); live.firstWords = null; const v = p.v; set({ trace: begin(v.text, v.at) }); } set((s) => ({ turns: (s.turns.some((t) => t.id === p.v.id) ? s.turns.map((t) => (t.id === p.v.id ? p.v : t)) : [...s.turns, p.v]).slice(-60) })); break;
+      case "exec": { const isNew = p.v.status === "awaiting_approval" && pending(get())?.id !== p.v.id; if (isNew) ui.approvalAppeared(); if (!(p.v.readOnly && p.v.source === "ui")) putExec(p.v); if (p.v.source !== "ui" || get().trace?.end === null) trace((t, n) => (t.end ? t : onExecution(t, p.v, n))); if (p.v.status !== "awaiting_approval" && get().approveHold) set({ approveHold: 0 }); break; }
       case "stats": if (p.v.care) condition = p.v.care; set((s) => ({ stats: [...s.stats, p.v].slice(-60) })); break;
       case "speech": set({ speech: p.v }); break;
       case "say": caption(p.v.text); clearTimeout(capTimer); voice.say(p.v.text, p.v.id); break; case "hush": voice.hush(); linger(0); break;
-      case "desk": deskEvent(p.v); break;
+      case "desk": { const v = p.v; if (v.t === "view" && (!get().trace || get().trace!.end)) set({ trace: begin(v.view.title, Date.now()) }); deskEvent(v); trace((t, n) => onDesk(t, v, get().desk.views, n, get().settings?.voice.speak !== false)); break; }
       case "ui": void command(p.v.command).catch((e) => String(e?.message ?? e)).then((r) => J.uiDone(p.v.id, r)); break;
       case "activate": set({ hidden: false }); pace(); if (resume.camera && get().view === "holo") void startCamera(); resume.camera = false; break;
       case "clap": if (get().view === "holo") clearDesk(); else void openHolo(); break;
@@ -130,7 +146,8 @@ export async function boot() {
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) set({ hidden: false }); });
   setInterval(() => { if (get().hidden) sendOverlay(); }, 250);
+  for (const e of ["online", "offline"]) addEventListener(e, () => { set({ offline: !navigator.onLine }); if (!navigator.onLine) trace((t, n) => (Object.keys(t.open).length ? finish(t, "Failed", "The connection was lost", n) : t)); });
   void J.desk({ t: "sync" });
-  const b = await J.boot(); set({ boot: b, settings: b.settings, onboarding: b.firstRun });
+  const b = await J.boot(); set({ boot: b, aiUsed: b.aiUsed ?? 0, settings: b.settings, onboarding: b.firstRun });
   if (!b.firstRun) { if (b.settings.voice.allowed && b.settings.voice.listenOnStart) void startMic(); if (b.settings.camera.allowed && b.settings.camera.autoStart) void startCamera(); }
 }

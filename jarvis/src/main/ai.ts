@@ -4,7 +4,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { ActionEngine, Execution } from "../core/engine";
+import type { Budget } from "../core/budget";
 import { sentences } from "../core/desk/talk";
+import { reading, type Reading } from "../core/desk/watch";
 
 type Msg = Anthropic.Beta.Messages.BetaMessageParam;
 const SYSTEM = `You are J.A.R.V.I.S., a voice assistant that controls the user's own computer through tools.
@@ -25,7 +27,7 @@ export type AiReply = { text: string; executions: Execution[] };
 
 export class Ai {
   private client: Anthropic | null = null; private history: Msg[] = []; private lastAt = 0; private abort: AbortController | null = null; private names = new Map<string, string>(); private tainted = false;
-  constructor(private engine: ActionEngine, private opts: () => { model: string; effort: "low" | "medium" | "high" }, private device: "computer" | "phone" = "computer") {}
+  constructor(private engine: ActionEngine, private opts: () => { model: string; effort: "low" | "medium" | "high" }, private device: "computer" | "phone" = "computer", private watch: { budget?: Budget; tell?: (r: Reading) => void } = {}) {}
   get ready() { return !!this.client; }
   setKey(key: string | null, baseURL?: string) { this.client = key ? new Anthropic({ apiKey: key, maxRetries: 2, timeout: 60000, ...(baseURL ? { baseURL } : {}) }) : null; this.reset(); }
   /** For a device where another process holds the key and makes the request. */
@@ -55,13 +57,13 @@ export class Ai {
     this.history.push({ role: "user", content: note ? `${text}\n\n[Context from the application: ${note}]` : text });
     try {
       for (let turn = 0; turn < 8; turn++) {
-        const o = this.opts();
+        const o = this.opts(); this.watch.budget?.check(); const seen = reading("model", o.model, this.watch.tell ?? (() => {}));
         let part = ""; const s = this.client.beta.messages.stream({
           model: o.model, max_tokens: 8000, system: this.device === "phone" ? SYSTEM.replaceAll("computer", "phone") : SYSTEM, tools: this.tools(), messages: this.history, output_config: { effort: o.effort },
           cache_control: { type: "ephemeral" }, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         }, { signal: ac.signal });
-        if (onSentence) s.on("text", (d) => { if (ac.signal.aborted) return; const x = sentences(part + d); part = x.rest; for (const t of x.said) onSentence(t); });
-        const r = await s.finalMessage(); if (onSentence && part.trim() && r.stop_reason !== "refusal") onSentence(part.trim());
+        s.on("text", () => seen.first()); if (onSentence) s.on("text", (d) => { if (ac.signal.aborted) return; const x = sentences(part + d); part = x.rest; for (const t of x.said) onSentence(t); });
+        let r; try { r = await s.finalMessage(); } catch (e) { seen.end(ac.signal.aborted ? "denied" : "failed"); throw e; } this.watch.budget?.add(r.usage); seen.end("ok", this.watch.budget?.spent); if (onSentence && part.trim() && r.stop_reason !== "refusal") onSentence(part.trim());
         if (r.stop_reason === "refusal") { this.history.length = start; onSentence?.("I can't help with that one."); return { text: "I can't help with that one.", executions: done }; }
         this.history.push({ role: "assistant", content: r.content } as Msg);
         if (r.stop_reason === "tool_use") {

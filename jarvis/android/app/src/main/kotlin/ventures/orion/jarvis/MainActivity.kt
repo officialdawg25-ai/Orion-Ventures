@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         if (version < 111) {
             root.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(48, 96, 48, 48)
-                addView(TextView(context).apply { setText(R.string.old_webview); textSize = 18f; setTextColor(0xFFDFE9F0.toInt()) })
+                addView(TextView(context).apply { setText(R.string.old_webview); textSize = 18f; setTextColor(0xFFEDF4F1.toInt()) })
                 addView(Button(context).apply {
                     setText(R.string.update_webview)
                     setOnClickListener {

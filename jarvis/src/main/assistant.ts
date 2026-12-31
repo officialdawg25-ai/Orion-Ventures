@@ -15,7 +15,7 @@ export type AssistantDeps = {
   engine: ActionEngine; ai: Ai | null; aiEnabled: () => boolean; honorific: () => string;
   /** Speaks one sentence. `spoke(id)` has to be called when it has been said. */
   say: (text: string, id: number) => void; hush: () => void; ui: (c: UiCommand) => Promise<string | null>; activate: (how: string) => void;
-  onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; /** Is the conversation meant to go on without the wake word? */ open?: () => boolean; /** Back to waiting for the wake word. */ rest?: () => void; desk?: Presenter; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
+  onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; /** Is the conversation meant to go on without the wake word? */ open?: () => boolean; /** Back to waiting for the wake word. */ rest?: () => void; desk?: Presenter; /** Does the user have a set of applications saved under this name? Then "open the engineering workspace" means theirs. */ ownWorkspace?: (name: string) => boolean; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
   /** Set on a phone. `unavailable` explains, in words, why this device can't do something the computer version can. */
   phone?: { unavailable: (tool: string) => string | null };
 };
@@ -88,7 +88,7 @@ export class Assistant {
     const t0 = Date.now(); if (this.greetTimer) { clearTimeout(this.greetTimer); this.greetTimer = null; }
     const pending = this.d.engine.pending(), { addressed, rest } = stripWake(text);
     let p = parse(rest, { pending: !!pending, phone: !!this.d.phone });
-    const desk = this.d.desk, open = !!this.d.open?.(), ai = !!this.d.ai?.ready && this.d.aiEnabled(), wants = desk && !pending ? desk.understand(rest) : null, show = wants && (wants.t !== "continue" || desk!.canContinue || p.kind === "unknown") && p.kind !== "stop" ? wants : null;
+    const desk = this.d.desk, open = !!this.d.open?.(), ai = !!this.d.ai?.ready && this.d.aiEnabled(), found = desk && !pending ? desk.understand(rest) : null, theirs = found?.t === "workspace" && p.kind === "tools" && p.intents[0]?.tool === "workspace.open" && !!this.d.ownWorkspace?.(String(p.intents[0].args.name)), wants = theirs ? null : found, show = wants && (wants.t !== "continue" || desk!.canContinue || p.kind === "unknown") && p.kind !== "stop" ? wants : null;
     if (source === "voice" && !pending && !show && !addressed && p.kind === "unknown") p = await this.reheard(rest, p);
     // Half-heard pieces of JARVIS's own sentence must never move anything.
     if (source === "voice" && !pending && this.talk.speaking && !addressed && !show && p.kind !== "stop" && p.kind !== "unknown" && overlap(rest, own) >= 0.5) return;

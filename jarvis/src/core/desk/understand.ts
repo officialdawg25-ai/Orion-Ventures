@@ -1,14 +1,15 @@
 // Understands what to show, from ordinary sentences and what is already on the desk. Works without the internet and without an AI model.
 import { ALL, mentioned } from "./businesses";
-import type { Act, Ask, Topic } from "./types";
+import type { Act, Ask, Mode, Topic } from "./types";
 
 export type Context = { businesses: string[]; topic: Topic; days: number; recent: string[]; investigating: Topic | null; asked: string[] };
 export const emptyContext = (): Context => ({ businesses: [], topic: "overview", days: 30, recent: [], investigating: null, asked: [] });
 export type DeskCommand =
   | { t: "show"; ask: Ask } | { t: "act"; do: Act; topic?: Topic } | { t: "explain"; topic?: Topic; difference?: boolean } | { t: "which"; topic?: Topic; worst?: boolean }
-  | { t: "back" } | { t: "continue" } | { t: "export" } | { t: "refresh" } | { t: "repeat" };
+  | { t: "workspace"; ask: Ask & { mode: Mode } } | { t: "back" } | { t: "continue" } | { t: "export" } | { t: "refresh" } | { t: "repeat" };
 
 const TOPIC: [RegExp, Topic][] = [
+  [/\b(?:dependenc(?:y|ies)|depends? on|rel(?:y|ies) on)\b/, "dependencies"], [/\bevidence\b|\bcontradict|^(?:show|open)(?: me)?(?: the)? (?:research|sources)$/, "research"], [/\b(?:operations|operational)\b/, "operations"], [/\b(?:corporate|company|group|orion) memory\b|^(?:show|open)(?: me)?(?: the| our)? memory$/, "memory"], [/\b(?:communications|emails?|calendar|meetings?)\b/, "communications"],
   [/\b(?:costs?|spend(?:ing)?|spent|expenditures?|expenses?|budgets?)\b/, "costs"], [/\b(?:revenues?|sales|income|money|profits?|financ\w+|earnings|turnover)\b/, "finance"], [/\b(?:users?|customers?|sign ?ups?|members|engagement|students|audience)\b/, "users"],
   [/\bagents?\b/, "agents"], [/\b(?:tasks?|approvals?|to ?dos?|pending)\b/, "tasks"], [/\b(?:data ?bases?|migrations?)\b/, "database"], [/\b(?:deploy(?:ment|ed|s)?s?|publish(?:ed)?|releases?|builds?)\b/, "deployment"], [/\b(?:architecture|diagrams?|structure|how (?:it|they) (?:is|are|was|were) (?:built|made))\b/, "architecture"],
   [/\b(?:errors?|issues?|problems?|alerts?|fail(?:ures?|ing|ed)?|incidents?|wrong|broken|faults?|needs? (?:me|attention|my attention))\b/, "errors"], [/\b(?:time ?lines?|milestones?|road ?map|history)\b/, "timeline"], [/\b(?:performance|speed|fast(?:er|est)?|slow(?:er|est)?|response times?|latency|up ?time)\b/, "performance"],
@@ -16,7 +17,7 @@ const TOPIC: [RegExp, Topic][] = [
 ];
 const topicIn = (s: string): Topic | undefined => /\binfrastructure (?:performance|speed)\b/.test(s) ? "infrastructure" : TOPIC.find(([r]) => r.test(s))?.[1];
 /** These subjects belong to the companies and to nothing else on a phone or a computer. */
-const OURS = new Set<Topic>(["finance", "agents", "database", "deployment", "architecture", "infrastructure", "costs"]);
+const OURS = new Set<Topic>(["dependencies", "finance", "agents", "database", "deployment", "architecture", "infrastructure", "costs"]);
 const SHOW = /^(?:(?:and|now|then|so|okay|ok|please)\s+)*(?:show|display|present|pull up|bring up|open|investigate|analy[sz]e|inspect|check|explain|give|tell|let me see|let's see|let us see|look at|let's look at|see|i want|i'd like|i need|visuali[sz]e|review|walk me through|take me|report|how|what|what's|what're|whats|which|is|are|any|do we|have we|compare)\b/;
 const NOT = /\b(?:phone|computer|laptop|pc|battery|my (?:system|device)|app store|web ?site for|play|volume|brightness|alarm|timer)\b/;
 const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10, twelve: 12, fourteen: 14, thirty: 30, sixty: 60, ninety: 90 };
@@ -31,10 +32,15 @@ const DO = /^(?:run|start|stop|restart|create|make|build|rebuild|deploy|redeploy
 /** Only words about what is on show, so that "minimise Chrome" stays about Chrome. */
 const WINDOW = /^[a-z]+(?: (?:in|on|this|that|it|the|these|them|current|whole|panel|chart|view|report|window|section|dashboard|graph|diagram|presentation|card|table|full|screen|details?|detailed|bigger|larger|please))*$/;
 
+const MODE: [RegExp, Mode][] = [[/^(?:executive|leadership|board)$/, "executive"], [/^(?:engineering|technical|technology)$/, "engineering"], [/^(?:financial|finance|money)$/, "financial"], [/^(?:research|investigation)$/, "research"], [/^communications?$/, "communication"]];
+/** "Open the engineering workspace", with or without a company. */
+export function modeIn(s: string): Mode | null { const m = s.match(/^(?:open|show|switch to|go to|enter|start|bring up|take me to|change to|move to|activate)(?: me)?(?: the| my| our)? (\w+) (?:workspace|work space|mode)\b/); return m ? MODE.find(([r]) => r.test(m[1]))?.[1] ?? null : null; }
+
 /** `open` says whether something is on the desk, because "expand that" means nothing without it. */
 export function understand(text: string, cx: Context, open: boolean): DeskCommand | null {
   const s = text.toLowerCase().replace(/[^\w\s'.-]+/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:(?:um|uh|okay|ok|so|and|please|can you|could you|would you|will you|i want you to|jarvis)\s+)+/, "").replace(/\s+(?:please|for me|sir)$/g, "").replace(/^(?:now|then)\s+/, "");
   if (!s) return null; const bs = mentioned(s), topic = topicIn(s), days = daysIn(s), subject = (codes: string[], t: Topic, o: Partial<Ask> = {}): DeskCommand => ({ t: "show", ask: { businesses: codes, topic: t, days: days ?? cx.days, ...(codes.length > 1 ? { compare: true } : {}), ...o } });
+  const mode = modeIn(s); if (mode) return { t: "workspace", ask: { businesses: bs.length ? bs.slice(0, 1) : ALL, topic: "overview", days: days ?? cx.days, mode } };
   // "Open the Noctra website" is for the browser.
   if (bs.length && /\b(?:web ?site|site|app|application|page|github|repo(?:sitory)?|project|folder|code)$/.test(s) && /^(?:open|launch|start|go to)\b/.test(s)) return null;
 
@@ -56,6 +62,14 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
     if (days !== null && !bs.length && cx.businesses.length && (!topic || topic === "overview") && /^(?:show|just|only|make it|the|last|past|what about|how about|look at|give me|for|change)\b/.test(s)) return subject(cx.businesses, cx.topic);
   }
   if (NOT.test(s) || DO.test(s)) return null;
+  // Questions about the group that name no company.
+  if (!bs.length && SHOW.test(s)) {
+    if (/\b(?:outstanding|operational)\b.*\b(?:issues?|problems?|work|items?)\b|^(?:show|open|review|check)(?: me)?(?: the| our| my)? operations$/.test(s)) return subject(ALL, "operations");
+    if (/^compare\b/.test(s) && topic === "costs") return subject(ALL, "costs");
+    if (topic === "memory" || topic === "communications" && /\b(?:communications|orion|drafts?|company|business)\b/.test(s)) return subject(ALL, topic);
+    if (/^(?:show|open|compare|review|check|analy[sz]e)\b.*\bevidence\b/.test(s) && !cx.businesses.length) return subject(cx.recent.length ? cx.recent.slice(-1) : ALL, "research");
+    if (topic === "deployment" && /\b(?:recent|latest|newest|last)\b/.test(s) && !(open && cx.businesses.length)) return subject(ALL, topic);
+  }
   const every = /\b(?:all|every|each|my|our|the|whole|entire)\b.*\b(?:business(?:es)?|compan(?:y|ies)|subsidiar(?:y|ies)|portfolio|ventures|group)\b|^(?:show )?(?:portfolio|businesses|companies)$/.test(s) && !/\b(?:this|that|which) (?:business|company)\b/.test(s);
   if (/^compare\b|\bcompare[ds]?\b|\bversus\b|\bvs\b|\bagainst\b|\bdifference between\b/.test(s)) {
     const them = bs.length > 1 ? bs : bs.length === 1 ? [...new Set([...cx.businesses.filter((c) => c !== bs[0]).slice(-1), bs[0]])] : every ? ALL : cx.businesses.length > 1 ? cx.businesses : cx.recent.slice(-2);
@@ -69,6 +83,7 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
     return null;
   }
   if (topic && SHOW.test(s)) {
+    if (topic === "communications" || topic === "memory" || topic === "operations") return null;
     if (topic === "agents" || topic === "tasks" && /\b(?:pending|approvals?|orion|business|company)\b/.test(s)) return subject(ALL, topic);
     const group = topic === "finance" || topic === "costs" || topic === "users" && open;
     if (open && cx.businesses.length) return subject(cx.businesses, topic); if (OURS.has(topic) || group) return subject(cx.recent.length ? cx.recent.slice(-1) : ALL, topic);
@@ -77,6 +92,6 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
 }
 /** What the context becomes once something is shown. */
 export function follow(cx: Context, a: Ask, said: string): Context {
-  const group = a.topic === "agents" || a.topic === "tasks", all = a.businesses.length === ALL.length;
-  return { businesses: group ? cx.businesses : a.businesses, topic: a.topic, days: a.days, recent: group || all ? cx.recent : [...cx.recent.filter((r) => !a.businesses.includes(r)), ...a.businesses].slice(-4), investigating: a.topic === "overview" ? null : ["finance", "users", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "timeline"].includes(a.topic) ? a.topic : null, asked: [...cx.asked, said].slice(-10) };
+  const group = ["agents", "tasks", "operations", "memory", "communications"].includes(a.topic), all = a.businesses.length === ALL.length;
+  return { businesses: group ? cx.businesses : a.businesses, topic: a.topic, days: a.days, recent: group || all ? cx.recent : [...cx.recent.filter((r) => !a.businesses.includes(r)), ...a.businesses].slice(-4), investigating: a.topic === "overview" ? null : ["finance", "users", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "timeline", "research", "dependencies"].includes(a.topic) ? a.topic : null, asked: [...cx.asked, said].slice(-10) };
 }

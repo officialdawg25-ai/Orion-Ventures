@@ -2,29 +2,30 @@
 .phone { --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); --top: var(--t); --low: var(--b); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .phone button, .phone input:not([type=range],[type=checkbox]), .phone select { min-height: 46px; } .phone input:not([type=range],[type=checkbox]), .phone select { font-size: 16px; } .phone input[type=checkbox] { width: 26px; height: 26px; }
 .phone .boot { padding: calc(8vh + var(--t)) 24px calc(5vh + var(--b)); } .phone .boot h1 { font-size: clamp(44px, 14vw, 110px); } .phone .panel > header, .phone .drops { touch-action: none; }
-.phone .talkkey { min-height: 58px; font-size: 18px; flex: 1 1 100%; } .phone .talkkey.live { background: #12402c; border-color: var(--green); color: #d9ffe9; }
-.phone, .phone .holo { overflow: hidden; } .phone .core canvas, .phone .core svg { inset: 0 0 26px; height: calc(100% - 26px); } .phone .sensor { padding-inline: 8px; white-space: nowrap; }
+.phone .talkkey { min-height: 58px; font-size: 18px; flex: 0 0 200px; } .phone .hud > .dock { justify-content: center; } .phone .talkkey.live { background: #073321; border-color: var(--green); color: #d9ffe9; }
+.phone, .phone .holo { overflow: clip; } .phone .sensor { padding-inline: 8px; white-space: nowrap; }
 .phone .ib { min-width: 46px; } .phone .holo > .bar { padding-top: calc(6px + var(--t)); padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); } .phone .card { bottom: calc(24px + var(--b)); }
 @media (max-width: 700px) {
   .phone .boot li { grid-template-columns: 128px 1fr; gap: 10px; }
-  .phone .bar { flex-wrap: wrap; gap: 8px 12px; } .phone .bar .sensors { order: 5; flex: 1 1 100%; } .phone .sensor { flex: 1; justify-content: center; } .phone .bar .clock span { display: none; } .phone .bar .clock b { margin: 0; }
+  .phone .bar { gap: 4px; } .phone .bar .clock { display: none; } .phone .hud .bar strong { font-size: 16px; } .phone .hud .sensor { border-color: transparent; background: none; font-size: 14px; } .phone .hud .bar { flex-wrap: wrap; }
 }
-@media (max-width: 700px), (max-width: 1100px) and (orientation: portrait) {
-  .phone .hud { display: flex; flex-direction: column; gap: 0; padding: 0 16px calc(20px + var(--b)); overflow-y: auto; }
-  .phone .hud > .bar { position: sticky; top: 0; z-index: 4; background: var(--bg); margin: 0 -16px; padding: calc(10px + var(--t)) 16px 10px; }
-  .phone .hud .centre { flex: none; height: calc(100dvh - 366px - var(--t) - var(--b)); min-height: 300px; } .phone .talk { min-height: 74px; }
-  .phone .hud .dock { order: 1; padding: 10px 0 26px; } .phone .hud .left { order: 2; } .phone .hud .right { order: 3; border: 0; padding: 26px 0 0; } .phone .hud .left, .phone .hud .right { overflow: visible; flex: none; }
-  .phone .dock button:not(.talkkey) { flex: 1 1 28%; } .phone .dock .ask { flex: 1 1 100%; order: -1; }
-}
+/* The home of a phone: the core, what was said, and the way to answer. It never scrolls, and the command line stays above the keyboard. */
+.phone .hud { grid-template: auto minmax(0, 1fr) auto / 96px minmax(0, 1fr); } .phone .hud > .bar { padding: calc(8px + var(--t)) max(8px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); border: 0; } .phone .hud > .dock { padding: 8px 16px calc(12px + var(--b)); padding-inline: max(16px, calc(50% - 420px)); border: 0; } .phone .talk { min-height: 0; max-height: 30%; overflow-y: auto; } .phone .hud .suggest { flex: 1 1 100%; }
+@media (max-width: 700px), (max-height: 520px) { .phone .hud { grid-template-columns: minmax(0, 1fr); } .phone .hud > .dock { grid-column: 1; } }
+@media (max-width: 700px), (max-height: 520px) { .phone .talkkey { flex: 1 1 100%; } }
+@media (max-width: 359px) { .phone .hud .bar strong { display: none; } .phone .hud .bar .ib { margin-left: auto; } }
+@media (max-width: 700px) { .phone .dock .ask { flex: 1 1 100%; } .phone .dock button.quiet { flex: 1 1 30%; min-height: 44px; } .phone .hud .trace { width: 100%; max-width: 420px; padding-top: 6px; } }
 @media (max-width: 700px) {
   .phone .modal { inset: var(--t) 0 0 0; translate: none; width: 100%; border: 0; border-radius: 0; padding-bottom: var(--b); } .phone .modal .settings { padding: 0 18px 24px; } .phone .modal > header { padding: 8px 8px 8px 18px; }
   .phone .onboarding { inset: auto 0 0 0; top: auto; translate: none; border-radius: 12px 12px 0 0; padding: 12px 20px calc(22px + var(--b)); max-height: 92dvh; overflow-y: auto; } .phone .onboarding .answers button { flex: 1; } .phone form.row { grid-template-columns: 1fr; gap: 8px; }
   .phone .holo > .bar { flex-wrap: nowrap; } .phone .holo > .bar strong { display: none; } .phone .holo > .bar .sensors { order: 0; flex: 1; } .phone .holo > .bar .sensor { flex: 0 1 auto; border-color: transparent; background: none; }
   .phone .panel .body { padding: 2px 14px 12px; } .phone .radial span { font-size: 13px; padding: 7px 9px; } .phone .calibration { padding: 24px; } .phone .calibration progress { width: 80vw; } .phone .calibration h2 { font-size: 20px; }
 }
-@media (min-width: 701px) and (max-height: 520px) { .phone .hud { gap: 8px 16px; padding: 8px 16px; grid-template-columns: 220px minmax(0, 1fr) 220px; } .phone .bar .clock span { display: none; } .phone .talkkey { flex: none; min-height: 46px; } .phone .talk { min-height: 0; } }
+@media (min-width: 560px) and (max-height: 520px) { .phone .hud { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(280px, 44%); } .phone .hud > .dock { grid-column: 2; grid-row: 2; align-content: end; } .phone .hud > .centre { grid-column: 1; grid-row: 2; } .phone .talkkey { min-height: 48px; } .phone .hud .bar .clock { display: none; } }
+/* Little height, as with the keyboard open: what was said matters more than the instrument. */
+@media (max-height: 430px) and (max-width: 559px) { .phone .hud .suggest, .phone .hud .dock > button.quiet, .phone .hud .trace { display: none; } }
 /* A phone on its side: the conversation moves next to the picture, so the picture keeps its height. */
 @media (max-height: 520px) and (min-width: 560px) {
-  .phone .holo.small { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(230px, 34%); } .phone .holo.small > .bar { grid-column: 1 / -1; } .phone .holo.small > .away { grid-area: 2 / 2; align-self: start; padding-right: 12px; } .phone .holo.small > :is(.panel.docked, .start) { grid-area: 2 / 1; } .phone .holo.small > .start { gap: 8px; } .phone .holo.small > .holo-dock:not(.slim) { grid-area: 2 / 2; align-self: end; border-width: 0 0 0 1px; background: none; } .phone .suggest { flex-wrap: wrap; } .phone .suggest button { white-space: normal; text-align: left; } .phone .panel.fullscreen .body { overflow-y: auto; }
+  .phone .holo.small { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(230px, 34%); } .phone .holo.small > .bar { grid-column: 1 / -1; } .phone .holo.small > .bar { grid-column: 1; } .phone .holo.small > .wsbar { grid-area: 1 / 2; padding-top: var(--t); } .phone .holo.small > .away { grid-area: 2 / 2; align-self: start; padding-right: 12px; } .phone .holo.small > :is(.panel.docked, .start) { grid-area: 2 / 1; } .phone .holo.small > .start { gap: 8px; } .phone .holo.small > .holo-dock:not(.slim) { grid-area: 2 / 2; align-self: end; border-width: 0 0 0 1px; background: none; } .phone .panel.fullscreen .body { overflow-y: auto; }
 }
-.web .key.cpu { left: 0; right: 0; text-align: center; }
+.phone .key.cpu { left: 0; right: 0; text-align: center; }

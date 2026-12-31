@@ -5,7 +5,7 @@
   function tries() { try { return Number(sessionStorage.getItem(KEY)) || 0; } catch (e) { return MAX; } }
   function show() {
     if (!document.body) return addEventListener("DOMContentLoaded", show);
-    var n = tries(), again = n < MAX; box = document.createElement("div"); box.setAttribute("role", "status"); box.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:24px;text-align:center;background:#05080c;color:#dfe9f0;font:17px/1.5 sans-serif;z-index:99";
+    var n = tries(), again = n < MAX; box = document.createElement("div"); box.setAttribute("role", "status"); box.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;padding:24px;text-align:center;background:#030506;color:#dfe9f0;font:17px/1.5 sans-serif;z-index:99";
     var p = document.createElement("p"); p.textContent = again ? "JARVIS is being updated. One moment." : "JARVIS couldn't load completely. Check your connection, then try again."; box.append(p);
     if (!again) { var b = document.createElement("button"); b.textContent = "Try again"; b.onclick = function () { try { sessionStorage.removeItem(KEY); } catch (e) {} location.reload(); }; box.append(b); }
     document.body.append(box);

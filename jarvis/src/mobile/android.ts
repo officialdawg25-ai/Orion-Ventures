@@ -60,7 +60,7 @@ export function android(n: Native): Bridge {
       check("Speech recognition", async () => { for (let i = 0; i < 260 && !sp.ready && !sp.error; i++) await new Promise((r) => setTimeout(r, 150)); if (!sp.ready) throw new Error(sp.error ?? "Still loading"); return `On this phone, loaded in ${((sp.loadMs ?? 0) / 1000).toFixed(1)} s`; }),
       check("Spoken replies", async () => { const i = await info; if (!i.voices.length) throw new Error("No English voice is installed"); return `${i.voices.length} voices`; }),
     ],
-    ai: { get ready() { return hasKey; }, setKey: (k) => call("setKey", { key: k }), make: async (e, o) => { const a = new Ai(e, o, "phone"); a.setClient(new Anthropic({ apiKey: "kept-by-android", dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 60000, fetch: viaAndroid as typeof fetch })); return a; } },
+    ai: { get ready() { return hasKey; }, setKey: (k) => call("setKey", { key: k }), make: async (e, o, w) => { const a = new Ai(e, o, "phone", w); a.setClient(new Anthropic({ apiKey: "kept-by-android", dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 60000, fetch: viaAndroid as typeof fetch })); return a; } },
   });
   const boot = bridge.boot; bridge.boot = async () => { await info.catch(() => {}); return boot(); };
   return bridge;

@@ -45,6 +45,7 @@ export class Presenter {
     const v = this.view;
     switch (c.t) {
       case "show": return void (await this.present(c.ask, { said }));
+      case "workspace": return void (await this.present(c.ask, { said }));
       case "refresh": if (v) { this.d.reader.refresh(); await this.present(v.ask, { said, remember: false }); } return;
       case "back": { const here = this.past.pop(), root = /\b(?:original|first|overview|start)\b/.test(said.toLowerCase()); let to: Ask | undefined; if (root) { const i = this.past.findLastIndex((a) => a.topic === "overview" && !a.versus); to = i >= 0 ? this.past[i] : undefined; if (to) this.past.length = i; else if (here) to = { ...here, topic: "overview", versus: undefined }; } else to = this.past.pop();
         if (!to) { if (here) this.past.push(here); return this.say("There's nothing earlier to go back to."); } await this.present(to, { said, quick: `Back to ${title(to)}.` }); return; }
@@ -79,7 +80,7 @@ export class Presenter {
     if (this.active) this.interrupt(); const run = ++this.run, live = () => run === this.run; this.active = true; this.d.onActive(true); const resuming = o.from !== undefined; this.halted = null;
     try {
       this.visible = true; await this.d.open(); if (!live()) return null;
-      const steps = plan(ask, this.d.cx), v = this.view, sameWho = v && v.ask.businesses.every((b) => ask.businesses.includes(b)), id = o.into ?? this.desk.views.find((x) => key(x.ask) === key(ask))?.id ?? (v && sameWho ? v.id : `v${++this.ids}`), had = this.desk.views.find((x) => x.id === id);
+      const steps = plan(ask, this.d.cx), v = this.view, sameWho = v && v.ask.businesses.every((b) => ask.businesses.includes(b)), id = o.into ?? this.desk.views.find((x) => key(x.ask) === key(ask))?.id ?? (v && sameWho && !v.ask.mode && !ask.mode ? v.id : `v${++this.ids}`), had = this.desk.views.find((x) => x.id === id);
       this.context = follow(this.context, ask, o.said ?? ""); this.current = id; if (o.remember !== false && (!this.past.length || key(this.past.at(-1)!) !== key(ask))) this.past = [...this.past, ask].slice(-20); this.keep(ask);
       const shown: Shown[] = steps.map((s, seq) => { const old = resuming ? had?.sections.find((x) => x.id === s.id && x.state === "ready") : undefined; return old ?? { seq, id: s.id, title: s.title, topic: s.topic, state: "loading" }; });
       this.emit({ t: "view", view: { id, ask, title: title(ask), sections: shown, state: "presenting", speaking: null, at: this.d.cx.now() } }); this.emit({ t: "suggest", items: [] });
@@ -97,15 +98,16 @@ export class Presenter {
   private keep(ask: Ask) { try { this.d.memory?.save(JSON.stringify({ recent: this.context.recent, days: this.context.days, last: ask.businesses })); } catch { /* storage full */ } }
   private suggest(a: Ask): string[] {
     const v = this.view, trouble = v?.sections.some((s) => s.section?.attention?.length), other = this.context.recent.filter((r) => !a.businesses.includes(r)).at(-1) ?? ALL.find((c) => c !== "orion" && !a.businesses.includes(c));
-    if (a.topic === "agents" || a.topic === "tasks") return ["Show all companies"]; if (a.businesses.length === ALL.length) return ["Show VYBE", "Compare VYBE and Learnora", "Show the last 7 days"].filter((_, i) => i < 2 || a.topic === "activity" || a.topic === "overview");
+    if (a.mode) return ["Show outstanding operational issues", a.businesses.length === 1 ? `Show the evidence for ${business(a.businesses[0]).name}` : "Show the dependencies", a.mode === "financial" ? "Open the executive workspace" : "Open the financial workspace"];
+    if (["agents", "tasks", "operations", "memory", "communications"].includes(a.topic)) return ["Show all companies"]; if (a.businesses.length === ALL.length) return ["Show VYBE", "Compare VYBE and Learnora", "Show the last 7 days"].filter((_, i) => i < 2 || a.topic === "activity" || a.topic === "overview");
     if (a.businesses.length > 1) return ["Which one is faster?", "Explain the difference", "Show the last 7 days"]; const l = [trouble && a.topic !== "errors" ? "Explain the errors" : "", a.topic === "overview" ? "Investigate the database" : "Return to the overview", other ? `What about ${business(other).name}?` : "", a.topic === "activity" ? "Compare this with last month" : "Explain the architecture"]; return l.filter(Boolean).slice(0, 3);
   }
   /** What is on the desk, for a language model that is asked a follow-up question. Only the application's own words, because figures and titles from outside have to come through the tool. */
   summary(): string { const v = this.view; return v && this.open ? `the desk shows "${v.title}" (${v.sections.map((s) => s.title.toLowerCase()).join(", ")}), companies ${v.ask.businesses.join(", ")}, ${v.ask.days} days. Use desk_present to read figures.` : ""; }
 }
-const key = (a: Ask) => `${[...a.businesses].sort().join()}|${a.topic}|${!!a.versus}`;
+const key = (a: Ask) => `${[...a.businesses].sort().join()}|${a.topic}|${!!a.versus}${a.mode ? `|${a.mode}` : ""}`;
 function opening(a: Ask): string {
-  const n = a.businesses.length, who = n === ALL.length ? "all your companies" : names(a.businesses); if (a.topic === "agents") return "Here are your AI agents."; if (a.topic === "tasks") return "Here is what's pending."; if (a.versus) return `Comparing ${who} with the ${a.days} days before.`;
+  const n = a.businesses.length, who = n === ALL.length ? "all your companies" : names(a.businesses); if (a.mode) return `${{ executive: "The executive", engineering: "The engineering", financial: "The financial", research: "The research", communication: "The communication" }[a.mode]} workspace${n === 1 ? ` for ${who}` : ""}.`; if (a.topic === "memory") return "Here is what Orion remembers."; if (a.topic === "communications") return "Here are Orion's communications."; if (a.topic === "operations") return "Checking what needs work across the group."; if (a.topic === "costs") return "Here is what is known about costs."; if (a.topic === "agents") return "Here are your AI agents."; if (a.topic === "tasks") return "Here is what's pending."; if (a.versus) return `Comparing ${who} with the ${a.days} days before.`;
   if (n > 1) return n > 3 ? `Looking at ${who}.` : `Comparing ${who}.`; return { overview: `Here's ${who}.`, errors: `Checking what's wrong at ${who}.`, database: `Looking into ${who}'s database.`, architecture: `Here's how ${who} is built.` }[a.topic as string] ?? `Looking at ${who}.`;
 }
 export function verdict(ms: Measure[], worst: boolean): string {

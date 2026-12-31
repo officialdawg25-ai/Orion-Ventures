@@ -6,10 +6,11 @@ import type { Settings } from "./settings";
 import type { Stats } from "../main/telemetry";
 import type { Phase, Turn } from "../main/assistant";
 import type { DeskEvent } from "./desk/types";
+import type { Reading } from "./desk/watch";
 import type { DeskRequest } from "./desk/requests";
 
 export type SelfTest = { name: string; ok: boolean; detail: string };
-export type Boot = { platform: string; version: string; settings: Settings; checks: SelfTest[]; aiReady: boolean; canStoreKey: boolean; firstRun: boolean; keys?: Record<KeyName, boolean> };
+export type Boot = { platform: string; version: string; settings: Settings; checks: SelfTest[]; aiReady: boolean; canStoreKey: boolean; firstRun: boolean; /** Tokens used with the AI model today. */ aiUsed?: number; keys?: Record<KeyName, boolean> };
 /** Access keys other than the AI's. The interface can set or remove them, never read them. */
 export type KeyName = "github" | "home";
 export type Update = { version: string; url: string };
@@ -18,7 +19,7 @@ export type Overlay = { cursor: PointerState | null; approval: Execution | null;
 export type SensorState = { camera: boolean; mic: boolean; awake?: boolean };
 /** Main -> interface */
 export type Push =
-  | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
+  | { ch: "read"; v: Reading } | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
   | { ch: "say"; v: { id: number; text: string } } | { ch: "desk"; v: DeskEvent } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "update"; v: Update } | { ch: "overlay"; v: Overlay };
 /** Interface -> main, with an answer */
 export interface Calls {

@@ -39,11 +39,25 @@ Open the holo desk, press the microphone and ask. JARVIS answers aloud with capt
 | "Stop" / a new question while it speaks | Silence at once. "Continue" takes it up again |
 | "Return to the original overview" / "hide that" / "export this report" | Goes back, closes, or saves a file |
 
+**Places.** Say them, or use the bar on the left on a large screen and *More* on a phone.
+
+| Say | What opens |
+|---|---|
+| "Show all businesses" | Orion and its seven companies. Choosing one opens its own overview, engineering, financial and research views |
+| "Open the executive / engineering / financial / research / communication workspace" | A workspace with its own parts. Each keeps its windows. Swipe sideways or use the arrows to change |
+| "Show outstanding operational issues" / "review recent deployments" / "compare infrastructure costs" | What is failing or waiting, what went live, what is known about costs |
+| "Show the evidence for VYBE" | What was checked, what is only an interpretation, where sources disagree, and what couldn't be found out |
+| "Show the dependencies" | Which outside services the companies rely on, and what would be affected if one stopped |
+| "Show memory" | What Orion was told to remember |
+
+While JARVIS works, the list beside it shows each real step: which service was asked, how many requests came back and how it ended. Without a connection it says what still works.
+
 Every picture names its source and the time it was read, and is marked live, saved earlier or unavailable. When nothing real is available, JARVIS says so and shows no chart.
 
 - **Without signing in:** whether each site and database answers and how fast, and for public repositories the builds, code changes, deployments and architecture.
 - **Signed in to Orion** (*Settings*, or *More* on the desk): members, sales, costs, alerts, AI agents and tasks, as far as the companies report them to Orion. The spoken answer leaves these figures out if *Don't say company figures aloud* is on.
-- **Drag** a window by its title, **resize** it at its corner, or use the buttons in its title for full screen, minimise and close. Hands work too.
+- **Drag** a window by its title, **resize** it at its corner, or use the buttons in its title for full screen, minimise and close. Hands work too. "···" in the title also folds, pins and fills the space.
+- **What the AI may read** is set in *Settings*: which companies, whether it may see company figures, and a daily limit. Learnora's member figures are never sent to it.
 - *Conversation* in *Settings* chooses between an open conversation (no name needed once it has begun) and always starting with "Jarvis".
 
 ## Use on Windows

@@ -14,9 +14,9 @@ export type Metric = { key: string; label: string; value: number; unit: string }
 const NO = "You're not signed in to Orion", SIGN = () => new Unavailable(NO, true);
 
 export class Orion {
-  private s: Session | null = null; private state: Account["state"] = "out"; private folio: { id: string; name: string; currency: string } | null = null; private note = ""; private busy: Promise<void> | null = null; private seq = 0;
+  private s: Session | null = null; private state: Account["state"] = "out"; private folio: { id: string; name: string; currency: string } | null = null; private role = ""; private note = ""; private busy: Promise<void> | null = null; private seq = 0;
   constructor(private r: Reader, private vault: Vault, private changed: (a: Account) => void = () => {}, private now = () => Date.now()) {}
-  get account(): Account { return { state: this.state, email: this.s?.user?.email ?? "", portfolio: this.folio?.name ?? "", ...(this.note ? { note: this.note } : {}) }; }
+  get account(): Account { return { ...(this.role ? { role: this.role } : {}), state: this.state, email: this.s?.user?.email ?? "", portfolio: this.folio?.name ?? "", ...(this.note ? { note: this.note } : {}) }; }
   private tell() { this.changed(this.account); }
   private parse(t: string | null): Session | null { try { const x = JSON.parse(t ?? "null"); return x && typeof x.access_token === "string" && typeof x.refresh_token === "string" ? { ...x, expires_at: Number(x.expires_at) || 0 } : null; } catch { return null; } }
   /** Picks up an earlier sign-in. */
@@ -32,7 +32,7 @@ export class Orion {
     const now = this.account; return { ok: true, message: now.portfolio ? `Signed in. Showing ${now.portfolio}.` : `Signed in. ${this.note}` };
   }
   async signOut() {
-    this.seq++; const s = this.s; this.s = null; this.folio = null; this.note = ""; this.state = "out"; this.r.forget(true); await this.vault.save(null); this.tell();
+    this.seq++; const s = this.s; this.s = null; this.folio = null; this.role = ""; this.note = ""; this.state = "out"; this.r.forget(true); await this.vault.save(null); this.tell();
     if (s) await this.r.net.request(`${ORION_URL}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: PUBLIC_KEY, authorization: `Bearer ${s.access_token}` } }).catch(() => {}); // also ends it on the server
   }
   private async fresh(force = false): Promise<Session> {
@@ -58,7 +58,10 @@ export class Orion {
   private async open(): Promise<string> {
     if (this.folio) return this.folio.id; const l = await this.rows<Q>("portfolios?select=id,name,base_currency&order=created_at&limit=1");
     if (!l.length) throw new Unavailable("This Orion account has no portfolio yet. Create it on the Orion site first");
-    this.folio = { id: l[0].id, name: l[0].name, currency: l[0].base_currency ?? "" }; this.note = ""; this.tell(); return this.folio.id;
+    this.folio = { id: l[0].id, name: l[0].name, currency: l[0].base_currency ?? "" }; this.note = ""; this.role = "";
+    // The person's role is Orion's own. It is shown here; the database is what enforces it.
+    const me = this.s?.user?.id; if (me) try { this.role = String((await this.rows<Q>(`portfolio_memberships?portfolio_id=eq.${l[0].id}&user_id=eq.${encodeURIComponent(me)}&status=eq.active&select=role&limit=1`))[0]?.role ?? ""); } catch { /* the role stays unknown */ }
+    this.tell(); return l[0].id;
   }
   private async table<T>(key: string, name: string, q: (id: string) => string, state?: "historical"): Promise<Read<T[]>> {
     if (!this.s) throw this.state === "expired" ? new Unavailable("Your Orion sign-in has ended. Sign in again", true) : SIGN();
@@ -81,5 +84,11 @@ export class Orion {
   runs(days: number) { return this.table<{ agent_id: string | null; status: string; cost_usd: number | null; started_at: string }>(`runs/${days}`, "Orion's record of AI work", (p) => `agent_model_runs?portfolio_id=eq.${p}&started_at=gte.${new Date(this.now() - days * 86_400_000).toISOString().slice(0, 10)}&select=agent_id,status,cost_usd,started_at&order=started_at.desc&limit=1000`, "historical"); }
   budget() { return this.table<{ monthly_cap_usd: number; spent_usd: number; reserved_usd: number; period_start: string }>("budget", "Orion's AI budget", (p) => `ai_budgets?portfolio_id=eq.${p}&select=monthly_cap_usd,spent_usd,reserved_usd,period_start`); }
   tasks() { return this.table<{ task_ref: string; description: string; status: string; priority: string; deadline: string | null; updated_at: string }>("tasks", "Orion's task list", (p) => `action_items?portfolio_id=eq.${p}&status=not.in.(completed,failed,cancelled)&select=task_ref,description,status,priority,deadline,updated_at&order=updated_at.desc&limit=60`); }
+  /** What Orion was told to remember. The database leaves out what this person's role may not read. */
+  memory() { return this.table<{ kind: string; title: string; body: string; sensitivity: string; source_type: string; subsidiary_id: string | null; updated_at: string }>("memory", "Orion's corporate memory", (p) => `corporate_memory?portfolio_id=eq.${p}&status=eq.active&select=kind,title,body,sensitivity,source_type,subsidiary_id,updated_at&order=updated_at.desc&limit=40`, "historical"); }
+  /** Mail that Orion prepared or sent. The texts themselves stay on the Orion site. */
+  emails() { return this.table<{ to_address: string; subject: string; status: string; error: string; created_at: string; sent_at: string | null }>("emails", "Orion's mail drafts", (p) => `core_emails?portfolio_id=eq.${p}&status=neq.discarded&select=to_address,subject,status,error,created_at,sent_at&order=created_at.desc&limit=20`); }
+  calendar() { return this.table<{ title: string; starts_at: string; ends_at: string; all_day: boolean; fetched_at: string }>("calendar", "Your calendar, as Orion last fetched it", (p) => `core_calendar_events?portfolio_id=eq.${p}&ends_at=gte.${encodeURIComponent(new Date(this.now()).toISOString())}&select=title,starts_at,ends_at,all_day,fetched_at&order=starts_at&limit=12`); }
+  meetings() { return this.table<{ title: string; objective: string; status: string; scheduled_start: string }>("meetings", "Orion's boardroom", (p) => `meetings?portfolio_id=eq.${p}&status=in.(scheduled,in_progress)&select=title,objective,status,scheduled_start&order=scheduled_start&limit=12`); }
   approvals() { return this.table<{ summary: string; authority_level: number; created_at: string }>("approvals", "Orion's approval requests", (p) => `approval_requests?portfolio_id=eq.${p}&status=eq.pending&select=summary,authority_level,created_at&order=created_at&limit=60`); }
 }
