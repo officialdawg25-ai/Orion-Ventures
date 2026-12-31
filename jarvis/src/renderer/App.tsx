@@ -49,7 +49,7 @@ export function Sensors() {
   const word = { off: "off", starting: "starting", on: "on", error: "unavailable" };
   return <div className="sensors">
     <button className={`sensor ${cam}`} aria-pressed={cam === "on"} title={err.camera || undefined} onClick={async () => { if (cam === "on" || cam === "starting") stopCamera(); else { await allow("camera"); await startCamera(); } }}><i />Camera {word[cam]}</button>
-    <button className={`sensor ${mic}`} aria-pressed={mic === "on"} title={err.mic || undefined} onClick={async () => { if (mic === "on" || mic === "starting") stopMic(); else { await allow("voice"); await startMic(); } }}><i />Mic<span className="long">rophone</span> {word[mic]}</button>
+    <button className={`sensor ${mic}`} aria-pressed={mic === "on"} title={err.mic || undefined} onClick={async () => { if (mic === "on" || mic === "starting") stopMic(); else { await allow("voice"); await startMic(); } }}><i /><span>Mic<span className="long">rophone</span> {word[mic]}</span></button>
   </div>;
 }
 export function Clock({ big }: { big?: boolean }) { const [t, setT] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => setT(new Date()), 1000); return () => clearInterval(i); }, []); return <div className={big ? "clock big" : "clock"}><b>{t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b><span>{t.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</span></div>; }

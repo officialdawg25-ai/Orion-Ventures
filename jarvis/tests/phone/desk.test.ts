@@ -1,6 +1,6 @@
 // The conversation with pictures, in a phone-sized browser: asking aloud, being answered aloud while the pictures appear, interrupting, and going on.
 // The companies' services are played by a stand-in that answers in the shapes the real ones use, so every figure on the screen can be checked against it.
-import { execFileSync } from "node:child_process"; import { mkdirSync } from "node:fs"; import type { Server } from "node:http"; import path from "node:path";
+import { execFileSync } from "node:child_process"; import { mkdirSync, readFileSync } from "node:fs"; import type { Server } from "node:http"; import path from "node:path";
 import { chromium, devices, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { answer, world, type World } from "../fixtures/world"; import { serve } from "./site";
@@ -8,7 +8,7 @@ const out = path.resolve(".cache/phone-desk"), shots = path.resolve("test-result
 let b: Browser, url = "", server: Server;
 beforeAll(async () => {
   mkdirSync(shots, { recursive: true }); execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "-c", "vite.mobile.config.ts", "--mode", "e2e", "--logLevel", "warn"], { env: { ...process.env, JARVIS_OUT: out }, stdio: "inherit" }); ({ url, server } = await serve(out));
-  b = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+  b = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"] });
 }, 180000);
 afterAll(async () => { await b?.close(); server?.close(); });
 /** Ears and a voice with the browser's own interfaces. The voice takes time, like a real one, and notes when it is cut off. */
@@ -88,3 +88,7 @@ it("stays usable while everything is slow, and cleans up when the desk is closed
 it.each(["iPhone SE", "Galaxy S9+", "Pixel 7 landscape", "iPad Mini", "iPad Mini landscape"])("fits %s", async (device) => {
   const { c, p } = await open({ device }); await p.getByRole("button", { name: "Open holo desk" }).click(); await sleep(200); expect(await layout(p)).toEqual([]); const n = device.replace(/\W/g, ""); await p.screenshot({ path: `${shots}/15-${n}-start.png` }); await p.getByLabel("Command").fill("show VYBE"); await p.getByLabel("Command").press("Enter"); await p.locator(".part.ready").first().waitFor(); await sleep(900); expect(await layout(p)).toEqual([]); await p.screenshot({ path: `${shots}/16-${n}.png` }); await c.close();
 });
+it("passes the automatic accessibility rules (WCAG A and AA)", async () => {
+  const { c, p } = await open(), axe = readFileSync("node_modules/axe-core/axe.min.js", "utf8"), check = async (what: string) => { await p.evaluate(axe); const v = await p.evaluate(async () => (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map((x: any) => `${x.id}: ${x.nodes.slice(0, 3).map((n: any) => `${n.target.join(" ")} ${n.any[0]?.message ?? ""}`).join(" ; ")}`)); expect(v, what).toEqual([]); };
+  await p.evaluate(() => void window.jarvis.hear("compare VYBE and Learnora")); await p.locator(".part.ready").first().waitFor(); await done(p); await check("a presentation"); await p.getByRole("button", { name: /full screen$/ }).click(); await sleep(300); await check("full screen"); await p.getByRole("button", { name: "Leave full screen" }).click(); await p.getByRole("button", { name: "More", exact: true }).click(); await sleep(400); await check("the list"); await c.close();
+}, 90000);

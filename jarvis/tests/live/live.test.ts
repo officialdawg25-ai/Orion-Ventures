@@ -20,3 +20,9 @@ it("opens, obeys a typed command and tracks a hand", async () => {
   await p.getByRole("button", { name: "More", exact: true }).click(); await p.locator(".sheet .tools button", { hasText: "Tracking" }).click(); await expect.poll(() => p.locator(".panel").allInnerTexts().then((t) => t.join(" ")), { timeout: 60000 }).toMatch(/[1-9]\d* frames a second/); await p.screenshot({ path: "test-results/live/holo.png" });
   expect(errors.filter((e) => !/XNNPACK|INFO|W\d{4}/.test(e))).toEqual([]); process.stderr.write(`OPENED ${url} serving ${built}, after ${loads} load(s)\n`);
 }, 240000);
+it("presents the companies with what the real internet says about them now", async () => {
+  const c = await b.newContext({ ...devices["Pixel 7"] }), p = await c.newPage(); await p.addInitScript(() => localStorage.setItem("jarvis.settings", JSON.stringify({ onboarded: true, voice: { honorific: "" } }))); await p.goto(url); await p.locator(".hud").waitFor({ timeout: 90000 });
+  await p.evaluate(() => { const w = window as any; w.__a = []; window.jarvis.on((x) => { if (x.ch === "turn" && x.v.role === "assistant") w.__a.push(x.v.text); }); void window.jarvis.hear("show me VYBE"); }); const t = Date.now();
+  await p.locator(".part.ready").first().waitFor({ timeout: 40000 }); process.stderr.write(`first picture after ${Date.now() - t} ms\n`); await expect.poll(() => p.locator(".sources .live").count(), { timeout: 40000 }).toBeGreaterThan(1); await p.locator(".presence.presenting, .presence.speaking").waitFor({ state: "detached", timeout: 90000 });
+  await p.screenshot({ path: "test-results/live/desk.png" }); process.stderr.write(`SAID ${JSON.stringify(await p.evaluate(() => (window as any).__a))}\nSOURCES ${(await p.locator(".sources").allInnerTexts()).join(" | ").replace(/\s+/g, " ")}\nSHOWN ${(await p.locator(".panel.view").first().innerText()).replace(/\s+/g, " ").slice(0, 1500)}\n`);
+}, 240000);
