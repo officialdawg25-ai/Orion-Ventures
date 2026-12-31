@@ -13,6 +13,12 @@ export type PresenterDeps = {
 };
 type Loose<T> = T extends unknown ? Omit<T, "n"> : never;
 
+/** Things that can be asked for but that nothing connected can supply. */
+const CANNOT = {
+  map: "I have no map to show, because no connected source says where anything is.",
+  screenshot: "I have no pictures of the companies' apps. Nothing I'm connected to takes them. I can open the site instead, if you say open and its name, then website.",
+  forecast: "I can't forecast that. Orion keeps only each company's latest figures, so there is no history to work from, and I won't guess.",
+};
 export class Presenter {
   desk: Desk = emptyDesk(); context: Context = emptyContext(); active = false;
   private n = 0; private ids = 0; private run = 0; private past: Ask[] = []; private current: string | null = null; private halted: { view: string; seq: number } | null = null; private lastSaid = "";
@@ -28,7 +34,9 @@ export class Presenter {
   visible = false;
   get canContinue() { return !!this.halted; }
   get view(): View | null { return this.desk.views.find((v) => v.id === this.current) ?? this.desk.views.at(-1) ?? null; }
-  understand(text: string) { return understand(text, this.context, this.open); }
+  understand(text: string) { const c = understand(text, this.context, this.open); return c?.t === "offer" && !this.offer ? null : c; }
+  /** What the presentation in front offered to look into, if anything. */
+  private get offer() { return this.view?.sections.findLast((s) => s.state === "ready" && s.section?.offer)?.section?.offer; }
   /** The interface tells which window the user is working in. */
   select(id: string) { const v = this.desk.views.find((x) => x.id === id); if (!v || id === this.current) return; this.current = id; this.context = { ...this.context, businesses: v.ask.businesses, topic: v.ask.topic, days: v.ask.days, investigating: v.ask.topic === "overview" ? null : v.ask.topic }; }
   close(id: string) { if (this.active && this.current === id) this.interrupt(); this.emit({ t: "act", view: id, do: "close" }); if (this.halted?.view === id) this.halted = null; if (this.current === id) { this.current = null; const v = this.desk.views.at(-1); if (v) this.select(v.id); else this.context = { ...this.context, businesses: [], investigating: null }; } }
@@ -46,6 +54,8 @@ export class Presenter {
     switch (c.t) {
       case "show": return void (await this.present(c.ask, { said }));
       case "workspace": return void (await this.present(c.ask, { said }));
+      case "offer": { const o = this.offer; if (c.no || !o) return this.say("All right.", true); return void (await this.present({ businesses: [o.business], topic: o.topic, days: this.context.days }, { said })); }
+      case "cannot": return this.say(CANNOT[c.what]);
       case "refresh": if (v) { this.d.reader.refresh(); await this.present(v.ask, { said, remember: false }); } return;
       case "back": { const here = this.past.pop(), root = /\b(?:original|first|overview|start)\b/.test(said.toLowerCase()); let to: Ask | undefined; if (root) { const i = this.past.findLastIndex((a) => a.topic === "overview" && !a.versus); to = i >= 0 ? this.past[i] : undefined; if (to) this.past.length = i; else if (here) to = { ...here, topic: "overview", versus: undefined }; } else to = this.past.pop();
         if (!to) { if (here) this.past.push(here); return this.say("There's nothing earlier to go back to."); } await this.present(to, { said, quick: `Back to ${title(to)}.` }); return; }

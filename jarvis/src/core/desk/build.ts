@@ -8,7 +8,7 @@ import type { Ask, Body, Company, Finding, Mark, Measure, Mode, Node, Row, Secti
 export type Step = { id: string; title: string; topic: Topic; run: () => Promise<Section> };
 export type Cx = { f: Facts; o: Orion; now: () => number; /** What JARVIS itself keeps on this device. */ local?: () => { recent: string[]; days: number; count: number; oldest: number | null } };
 type Part = Partial<Section> & Pick<Section, "bodies" | "sources" | "say">;
-const TITLE: Record<Topic, string> = { overview: "Overview", performance: "Performance", infrastructure: "Infrastructure", database: "Database", deployment: "Latest deployment", activity: "Development activity", architecture: "Architecture", errors: "Errors", agents: "AI agents", tasks: "Pending work", finance: "Revenue", users: "User activity", costs: "Spending", timeline: "Timeline", research: "Evidence", dependencies: "Dependencies", operations: "Operations", memory: "Memory", communications: "Communications" };
+const TITLE: Record<Topic, string> = { overview: "Overview", performance: "Performance", infrastructure: "Infrastructure", database: "Database", deployment: "Latest deployment", activity: "Development activity", architecture: "Architecture", errors: "Errors", agents: "AI agents", tasks: "Pending work", finance: "Revenue", users: "User activity", costs: "Spending", timeline: "Timeline", research: "Evidence", dependencies: "Dependencies", operations: "Operations", memory: "Memory", communications: "Communications", workflows: "Automated workflows" };
 export const MODE_NAME: Record<Mode, string> = { executive: "Executive", engineering: "Engineering", financial: "Financial", research: "Research", communication: "Communication" };
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
@@ -78,11 +78,17 @@ export function plan(ask: Ask, cx: Cx): Step[] {
       explain: rows.length ? `${rows.slice(0, 3).map((r) => `${r.label}: ${low(r.value)}. ${r.detail ? `${r.detail}.` : ""}`).join(" ")} ${alert?.recommended_response ? `Suggested: ${alert.recommended_response}` : first ? "Open it on GitHub to read the full log. I can see where it stopped, not the log itself." : ""}` : `I looked at the newest run of every job on the main branch${al.v ? " and at Orion's open alerts" : ". Server errors and alerts need you to sign in to Orion"}.` };
   });
 
+  const workflows = (c: string) => step("workflows", "workflows", async () => {
+    const b = business(c), r = await f.builds(c), l = [...r.value.latest].sort((x, y) => Number(x.ok) - Number(y.ok) || y.at - x.at), bad = l.filter((x) => x.ok === false);
+    return { bodies: [{ k: "status", rows: l.slice(0, 12).map((x) => ({ label: x.name, value: x.ok ? "Worked" : "Failed", state: x.ok ? "good" : "bad", detail: x.event === "schedule" ? "Runs on a schedule" : "Runs after a change", at: x.at, url: x.url })) }], sources: [r.source], attention: bad.map((x) => `${b.name}: ${x.name} is failing`), ...(bad.length ? { offer: { business: c, topic: "errors" as const } } : {}),
+      say: `${b.name} has ${count(l.length, "automatic workflow")}. ${bad.length ? `${list(bad.slice(0, 3).map((x) => x.name))} failed on the last run. Shall I look into it?` : "All of them worked on their last run."}`, explain: `These are the jobs GitHub runs for ${b.name}, each with its newest finished run on the main branch. Work done by people, or inside the app, is not in it.` };
+  });
+
   const next = (c: string[]) => step("next", "errors", async () => {
-    const all = (await Promise.all(c.map(async (x) => { const [fl, al, s] = await Promise.all([attempt(f.failures(x)), attempt(o.alertsOf(x)), attempt(f.site(x, tries(c)))]); return [...(s.v || /no public site/.test(s.no) ? [] : [{ b: x, t: "The website didn't answer", d: cap(s.no), url: undefined as string | undefined, w: 0 }]), ...(al.v?.value.map((a) => ({ b: x, t: a.title, d: a.recommended_response || a.what_happened, url: undefined, w: a.severity === "critical" ? 0 : 2 })) ?? []), ...(fl.v?.value.map((q) => ({ b: x, t: `Repair “${q.workflow}”`, d: q.step ? `It stops at “${q.step}”` : "Its last run failed", url: q.url as string | undefined, w: 1 })) ?? [])]; }))).flat().sort((p, q) => p.w - q.w);
+    const all = (await Promise.all(c.map(async (x) => { const [fl, al, s] = await Promise.all([attempt(f.failures(x)), attempt(o.alertsOf(x)), attempt(f.site(x, tries(c)))]); return [...(s.v || /no public site/.test(s.no) ? [] : [{ b: x, t: "The website didn't answer", d: cap(s.no), url: undefined as string | undefined, w: 0, site: true }]), ...(al.v?.value.map((a) => ({ b: x, t: a.title, d: a.recommended_response || a.what_happened, url: undefined, w: a.severity === "critical" ? 0 : 2, site: false })) ?? []), ...(fl.v?.value.map((q) => ({ b: x, t: `Repair “${q.workflow}”`, d: q.step ? `It stops at “${q.step}”` : "Its last run failed", url: q.url as string | undefined, w: 1, site: false })) ?? [])]; }))).flat().sort((p, q) => p.w - q.w);
     const src: Source = { name: "Worked out from the readings above", at: now(), state: "live" };
     if (!all.length) return { bodies: [{ k: "note", text: "Nothing I can check needs you right now." }], sources: [src], say: "Nothing I can check needs you right now.", explain: "I looked for sites that don't answer, failing checks and open alerts, and found none." };
-    return { bodies: [{ k: "status", rows: all.slice(0, 6).map((a) => ({ label: c.length > 1 ? `${business(a.b).name}: ${a.t}` : a.t, value: "", state: a.w ? "warn" : "bad", detail: a.d, url: a.url, business: a.b, more: "errors" as const })) }], sources: [src], say: `I'd start with this: ${c.length > 1 ? `${business(all[0].b).name}, ` : ""}${low(all[0].t)}. ${all[0].d}.`, explain: `Sites that don't answer come first, then failing checks, then warnings. ${count(all.length, "item")} in total.` };
+    return { bodies: [{ k: "status", rows: all.slice(0, 6).map((a) => ({ label: c.length > 1 ? `${business(a.b).name}: ${a.t}` : a.t, value: "", state: a.w ? "warn" : "bad", detail: a.d, url: a.url, business: a.b, more: "errors" as const })) }], sources: [src], offer: { business: all[0].b, topic: all[0].site ? "infrastructure" : "errors" }, say: `I'd start with this: ${c.length > 1 ? `${business(all[0].b).name}, ` : ""}${low(all[0].t)}. ${all[0].d}. Shall I look into it?`, explain: `Sites that don't answer come first, then failing checks, then warnings. ${count(all.length, "item")} in total.` };
   }, "What needs you");
 
   // ---- several companies -----------------------------------------------------------------------------------------
@@ -248,7 +254,7 @@ export function plan(ask: Ask, cx: Cx): Step[] {
   if (!one) {
     const all = bs.length === ALL.length;
     switch (ask.topic) {
-      case "performance": return [speeds()]; case "activity": case "timeline": return [lines()]; case "deployment": return [deployments(), next(bs)]; case "research": return [evidence()]; case "infrastructure": case "database": return [matrix(), speeds()];
+      case "performance": return [speeds()]; case "activity": case "timeline": return [lines()]; case "deployment": return [deployments(), next(bs)]; case "research": return [evidence()]; case "infrastructure": case "database": case "workflows": return [matrix(), speeds()];
       case "errors": return [next(bs)]; case "finance": return [compareFigures("finance", isMoney, "revenue")]; case "users": return [compareFigures("users", isUsers, "user figures")]; case "costs": return [costs()];
       case "architecture": return bs.slice(0, 3).map((c) => ({ ...architecture(c), id: `architecture-${c}`, title: `${business(c).name} architecture` }));
       default: return all || bs.length > 3 ? [portfolio(), lines(), next(bs)] : [matrix(), speeds(), lines(), next(bs)];
@@ -257,7 +263,7 @@ export function plan(ask: Ask, cx: Cx): Step[] {
   if (ask.versus) return [versus(one)];
   switch (ask.topic) {
     case "performance": return [speed(one), figures(one, "figures", "users", "Company figures", () => true, "company figures")]; case "infrastructure": return [infra(one), database(one)]; case "database": return [database(one)]; case "deployment": return [deployment(one)];
-    case "research": return [evidence(), sourceMap(one)]; case "activity": return [activity(one)]; case "architecture": return [architecture(one)]; case "errors": return [errors(one)]; case "timeline": return [timeline(one)]; case "costs": return [costs()];
+    case "research": return [evidence(), sourceMap(one)]; case "activity": return [activity(one)]; case "architecture": return [architecture(one)]; case "errors": return [errors(one)]; case "timeline": return [timeline(one)]; case "workflows": return [workflows(one)]; case "costs": return [costs()];
     case "finance": return [figures(one, "revenue", "finance", "Revenue", isMoney, "revenue")]; case "users": return [figures(one, "users", "users", "User activity", isUsers, "user figures")];
     default: return [speed(one), infra(one), activity(one), figures(one, "figures", "users", "Company figures", () => true, "company figures"), next([one])];
   }

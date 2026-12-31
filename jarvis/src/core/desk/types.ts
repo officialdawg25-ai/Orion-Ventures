@@ -1,5 +1,5 @@
 // What the presentation engine shows and says. Plain data, so it can cross from the desktop process to the interface and be tested without either.
-export const TOPICS = ["overview", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "agents", "tasks", "finance", "users", "costs", "timeline", "research", "dependencies", "operations", "memory", "communications"] as const;
+export const TOPICS = ["overview", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "agents", "tasks", "finance", "users", "costs", "timeline", "research", "dependencies", "operations", "memory", "communications", "workflows"] as const;
 export type Topic = (typeof TOPICS)[number];
 /** Five ways to look at the group. Each has its own parts in its own order, not the same page in another colour. */
 export const MODES = ["executive", "engineering", "financial", "research", "communication"] as const;
@@ -30,6 +30,8 @@ export type Body =
 export type Measure = { label: string; unit: string; better: "low" | "high" | "none"; topic: Topic; values: Record<string, number> };
 export type Section = {
   id: string; title: string; topic: Topic; bodies: Body[]; sources: Source[];
+  /** What JARVIS offered to look into. "Yes" opens it. */
+  offer?: { business: string; topic: Topic };
   /** Said while the section is on show. */
   say: string;
   /** Said when asked to explain it: how it was measured and what it means. */
