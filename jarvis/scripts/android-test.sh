@@ -13,10 +13,11 @@ stuck() {
   timeout 60 adb shell 'debuggerd -j $(pidof ventures.orion.jarvis)' | grep -vE "^\s+(native|\|)" | awk '/^"(main|Instr|speech|pool)/{p=1} /^$/{p=0} p' | head -120; adb shell uptime; exit 1
 }
 run() { local limit=$1 file=$2; shift 2; timeout "$limit" adb shell am instrument -w -r "$@" ventures.orion.jarvis.test/androidx.test.runner.AndroidJUnitRunner > "$file" || { grep "test=" "$file" | tail -1; stuck; }; }
+notes() { adb logcat -d -s JarvisTest Jarvis | sed 's/^/LOG /' | tee "$out/notes.txt"; }
 run 780 "$out/tests.txt"; grep -vE "STATUS: (id|numtests|current|class|stream)=" "$out/tests.txt"
 # The camera desk is the heaviest screen, so it is opened and closed several times.
-for i in 1 2 3 4 5; do run 120 "$out/again.txt" -e again 1 -e class ventures.orion.jarvis.AppTest#h_seesThroughTheCamera; grep -q "^OK (" "$out/again.txt" && echo "camera again $i: ok" || { cat "$out/again.txt"; adb logcat -d -s JarvisTest | tail -8; exit 1; }; done
-adb logcat -d -s JarvisTest Jarvis | sed 's/^/LOG /' | tee "$out/notes.txt"
+for i in 1 2 3 4 5; do run 120 "$out/again.txt" -e again 1 -e class ventures.orion.jarvis.AppTest#h_seesThroughTheCamera; grep -q "^OK (" "$out/again.txt" && echo "camera again $i: ok" || { cat "$out/again.txt"; notes; exit 1; }; done
+notes
 adb pull /sdcard/Android/data/ventures.orion.jarvis/files "$out/screens" || true
 grep -q "^OK (" "$out/tests.txt" || { adb logcat -d | grep -E "AndroidRuntime|chromium|DEBUG" | tail -60; exit 1; }
 # The signed release build, installed the way a person would: no permissions given in advance.

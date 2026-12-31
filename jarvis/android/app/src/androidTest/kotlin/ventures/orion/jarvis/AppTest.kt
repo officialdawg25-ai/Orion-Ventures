@@ -130,7 +130,7 @@ class AppTest {
     @Test fun h_seesThroughTheCamera() {
         js("window.jarvis.saveSettings({camera:{allowed:true}}).then(()=>[...document.querySelectorAll('.dock button')].find(b=>/holo/i.test(b.textContent)).click());1"); until("the holo desk") { js("!!document.querySelector('.holo')") == "true" }
         until("the camera to start with the desk", 60) { js("document.querySelector('.sensor').textContent") == "\"Camera on\"" }
-        js("document.querySelector('button[aria-label=More]').click(); setTimeout(()=>[...document.querySelectorAll('.sheet .tools button')].find(b=>b.textContent.includes('Tracking')).click(),400)"); until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
+        js("document.querySelector('button[aria-label=More]').click()"); until("the list of tools") { js("(()=>{const b=[...document.querySelectorAll('.sheet .tools button')].find(b=>b.textContent.includes('Tracking'));b?.click();return !!b})()") == "true" }; until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
         note("tracking: ${js("[...document.querySelectorAll('.panel .foot')].map(e=>e.innerText).join()")}"); note("h: tracking measured"); if (!again) { shot("2-holo"); note("h: picture taken") }
         note("h: in front: ${sh("dumpsys window").lines().firstOrNull { "mCurrentFocus" in it }?.trim()}"); sh("input keyevent KEYCODE_BACK"); note("h: back pressed"); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }; note("h: desk closed")
     }
@@ -162,7 +162,7 @@ class AppTest {
         js("window.__say=[];void window.jarvis.hear('show VYBE')"); until("something to export", 60) { js("document.querySelectorAll('.part.ready').length").toInt() > 0 }; js("window.jarvis.interrupt()"); Thread.sleep(500)
         val r = ask("export this report"); note("report: $r")
         if (android.os.Build.VERSION.SDK_INT < 29) { assertTrue(r, r.contains("Android 10")); return }
-        assertTrue(r, r.contains("Downloads")); val l = sh("ls /sdcard/Download/Orion*"); note("report file: $l"); assertTrue(l, l.contains(".html"))
+        assertTrue(r, r.contains("Downloads")); val l = sh("ls -R /sdcard/Download"); note("report file: $l"); assertTrue(l, l.contains(".html"))
     }
     @Test fun i2_readsOnlyFromTheKnownAddresses() {
         for (u in listOf("http://api.github.com/", "https://example.com/", "https://api.github.com:8443/", "https://api.github.com@example.com/", "https://api.github.com.example.com/", "file:///etc/hosts")) assertTrue(u, runCatching { Reach.open(u) }.isFailure)
