@@ -6,17 +6,17 @@ export type Context = { businesses: string[]; topic: Topic; days: number; recent
 export const emptyContext = (): Context => ({ businesses: [], topic: "overview", days: 30, recent: [], investigating: null, asked: [] });
 export type DeskCommand =
   | { t: "show"; ask: Ask } | { t: "act"; do: Act; topic?: Topic } | { t: "explain"; topic?: Topic; difference?: boolean } | { t: "which"; topic?: Topic; worst?: boolean }
-  | { t: "back" } | { t: "continue" } | { t: "export" } | { t: "refresh" } | { t: "repeat" };
+  | { t: "back" } | { t: "continue" } | { t: "export" } | { t: "refresh" } | { t: "repeat" } | { t: "offer"; no?: boolean } | { t: "cannot"; what: "map" | "screenshot" | "forecast" };
 
 const TOPIC: [RegExp, Topic][] = [
   [/\b(?:costs?|spend(?:ing)?|spent|expenditures?|expenses?|budgets?)\b/, "costs"], [/\b(?:revenues?|sales|income|money|profits?|financ\w+|earnings|turnover)\b/, "finance"], [/\b(?:users?|customers?|sign ?ups?|members|engagement|students|audience)\b/, "users"],
   [/\bagents?\b/, "agents"], [/\b(?:tasks?|approvals?|to ?dos?|pending)\b/, "tasks"], [/\b(?:data ?bases?|migrations?)\b/, "database"], [/\b(?:deploy(?:ment|ed|s)?s?|publish(?:ed)?|releases?|builds?)\b/, "deployment"], [/\b(?:architecture|diagrams?|structure|how (?:it|they) (?:is|are|was|were) (?:built|made))\b/, "architecture"],
-  [/\b(?:errors?|issues?|problems?|alerts?|fail(?:ures?|ing|ed)?|incidents?|wrong|broken|faults?|needs? (?:me|attention|my attention))\b/, "errors"], [/\b(?:time ?lines?|milestones?|road ?map|history)\b/, "timeline"], [/\b(?:performance|speed|fast(?:er|est)?|slow(?:er|est)?|response times?|latency|up ?time)\b/, "performance"],
-  [/\b(?:infrastructures?|hosting|servers?|systems?)\b/, "infrastructure"], [/\b(?:activity|activities|development|commits?|progress|changes|work)\b/, "activity"], [/\b(?:overview|summary|status|report|dashboard|doing|everything|figures|numbers|metrics)\b/, "overview"],
+  [/\b(?:errors?|issues?|problems?|alerts?|fail(?:ures?|ing|ed)?|incidents?|wrong|broken|faults?|bottlenecks?|needs? (?:me|attention|my attention))\b/, "errors"], [/\b(?:time ?lines?|milestones?|road ?map|history)\b/, "timeline"], [/\b(?:performance|speed|fast(?:er|est)?|slow(?:er|est)?|response times?|latency|up ?time)\b/, "performance"],
+  [/\b(?:work ?flows?|pipelines?|automations?|jobs)\b/, "workflows"], [/\b(?:infrastructures?|hosting|servers?|systems?|health|healthy)\b/, "infrastructure"], [/\b(?:activity|activities|development|commits?|progress|changes|work)\b/, "activity"], [/\b(?:overview|summary|status|report|dashboard|doing|everything|figures|numbers|metrics)\b/, "overview"],
 ];
 const topicIn = (s: string): Topic | undefined => /\binfrastructure (?:performance|speed)\b/.test(s) ? "infrastructure" : TOPIC.find(([r]) => r.test(s))?.[1];
 /** These subjects belong to the companies and to nothing else on a phone or a computer. */
-const OURS = new Set<Topic>(["finance", "agents", "database", "deployment", "architecture", "infrastructure", "costs"]);
+const OURS = new Set<Topic>(["finance", "agents", "database", "deployment", "architecture", "infrastructure", "costs", "workflows"]);
 const SHOW = /^(?:(?:and|now|then|so|okay|ok|please)\s+)*(?:show|display|present|pull up|bring up|open|investigate|analy[sz]e|inspect|check|explain|give|tell|let me see|let's see|let us see|look at|let's look at|see|i want|i'd like|i need|visuali[sz]e|review|walk me through|take me|report|how|what|what's|what're|whats|which|is|are|any|do we|have we|compare)\b/;
 const NOT = /\b(?:phone|computer|laptop|pc|battery|my (?:system|device)|app store|web ?site for|play|volume|brightness|alarm|timer)\b/;
 const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10, twelve: 12, fourteen: 14, thirty: 30, sixty: 60, ninety: 90 };
@@ -33,12 +33,16 @@ const WINDOW = /^[a-z]+(?: (?:in|on|this|that|it|the|these|them|current|whole|pa
 
 /** `open` says whether something is on the desk, because "expand that" means nothing without it. */
 export function understand(text: string, cx: Context, open: boolean): DeskCommand | null {
-  const s = text.toLowerCase().replace(/[^\w\s'.-]+/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:(?:um|uh|okay|ok|so|and|please|can you|could you|would you|will you|i want you to|jarvis)\s+)+/, "").replace(/\s+(?:please|for me|sir)$/g, "").replace(/^(?:now|then)\s+/, "");
+  const s = text.toLowerCase().replace(/[^\w\s'.-]+/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim().replace(/^(?:(?:um|uh|okay|ok|yes|yeah|sure|so|and|please|can you|could you|would you|will you|i want you to|jarvis)\s+)+/, "").replace(/\s+(?:please|for me|sir)$/g, "").replace(/^(?:now|then)\s+/, "");
   if (!s) return null; const bs = mentioned(s), topic = topicIn(s), days = daysIn(s), subject = (codes: string[], t: Topic, o: Partial<Ask> = {}): DeskCommand => ({ t: "show", ask: { businesses: codes, topic: t, days: days ?? cx.days, ...(codes.length > 1 ? { compare: true } : {}), ...o } });
   // "Open the Noctra website" is for the browser.
   if (bs.length && /\b(?:web ?site|site|app|application|page|github|repo(?:sitory)?|project|folder|code)$/.test(s) && /^(?:open|launch|start|go to)\b/.test(s)) return null;
 
+  const showing = /^(?:show|display|see|give|present|put|let me see|can i see|what|is there|do you have)\b/.test(s);
+  if ((open || bs.length) && showing && !/\bgoogle\b/.test(s)) { if (/\bmaps?\b/.test(s)) return { t: "cannot", what: "map" }; if (/\bscreen ?shots?\b/.test(s)) return { t: "cannot", what: "screenshot" }; if (/\b(?:forecasts?|predictions?|projections?|predict)\b/.test(s)) return { t: "cannot", what: "forecast" }; }
   if (open) {
+    if (/^(?:yes|yeah|yep|sure|ok(?:ay)?|go ahead|please do|do it|do that|look into it|investigate(?: (?:it|that|this))?)$/.test(s)) return { t: "offer" };
+    if (/^(?:no|nope|not now|later|no thanks|no thank you)$/.test(s)) return { t: "offer", no: true };
     if (/^(?:continue|go on|carry on|resume|keep going|where were (?:we|you)|as you were(?: saying)?|finish(?: that)?)(?: (?:the )?(?:presentation|report|please))?$/.test(s)) return { t: "continue" };
     if (/^(?:say (?:that|it) again|repeat(?: (?:that|it))?|(?:what|pardon)(?: did you say)?|come again)$/.test(s)) return { t: "repeat" };
     if (/^(?:go |take me |return |get )?back\b.*|^return\b.*|^(?:show )?(?:the )?(?:original|previous|first) (?:overview|view|report|one|dashboard)$/.test(s) && !/\b(?:background|backup)\b/.test(s)) return { t: "back" };
@@ -62,6 +66,8 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
     if (them.length > 1) return subject(them, topic ?? "overview"); if (bs.length || open) return them.length ? subject(them, topic ?? "overview") : null; return null;
   }
   if (every && !bs.filter((b) => b !== "orion").length && (SHOW.test(s) || /^(?:portfolio|all|my|our|the)\b/.test(s))) return subject(ALL, topic ?? "overview");
+  // "Orion's current operational position" is about the whole group, not about the one site.
+  if (bs.length === 1 && bs[0] === "orion" && (!topic || topic === "overview") && /\b(?:position|standing|state of|operations?|operational|overall)\b/.test(s)) return subject(ALL, "overview");
   if (bs.length) {
     const only = s.replace(/\b(?:and|the|now|for|on|about|at|in|of|its|'s|please)\b/g, " ").split(/\s+/).filter(Boolean).length <= bs.length * 3;
     if (/^(?:what|how) about\b|^(?:and|also|add|include)\b/.test(s) && open && cx.businesses.length && !cx.businesses.includes(bs[0])) return subject([...new Set([...cx.businesses, ...bs])].slice(-4), topic ?? cx.topic);
@@ -78,5 +84,5 @@ export function understand(text: string, cx: Context, open: boolean): DeskComman
 /** What the context becomes once something is shown. */
 export function follow(cx: Context, a: Ask, said: string): Context {
   const group = a.topic === "agents" || a.topic === "tasks", all = a.businesses.length === ALL.length;
-  return { businesses: group ? cx.businesses : a.businesses, topic: a.topic, days: a.days, recent: group || all ? cx.recent : [...cx.recent.filter((r) => !a.businesses.includes(r)), ...a.businesses].slice(-4), investigating: a.topic === "overview" ? null : ["finance", "users", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "timeline"].includes(a.topic) ? a.topic : null, asked: [...cx.asked, said].slice(-10) };
+  return { businesses: group ? cx.businesses : a.businesses, topic: a.topic, days: a.days, recent: group || all ? cx.recent : [...cx.recent.filter((r) => !a.businesses.includes(r)), ...a.businesses].slice(-4), investigating: a.topic === "overview" ? null : ["finance", "users", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "timeline", "workflows"].includes(a.topic) ? a.topic : null, asked: [...cx.asked, said].slice(-10) };
 }

@@ -1,5 +1,5 @@
 // What the presentation engine shows and says. Plain data, so it can cross from the desktop process to the interface and be tested without either.
-export const TOPICS = ["overview", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "agents", "tasks", "finance", "users", "costs", "timeline"] as const;
+export const TOPICS = ["overview", "performance", "infrastructure", "database", "deployment", "activity", "architecture", "errors", "agents", "tasks", "finance", "users", "costs", "timeline", "workflows"] as const;
 export type Topic = (typeof TOPICS)[number];
 /** live: read just now. cached: read earlier, shown again. historical: a record of the past. unavailable: no source answers this. */
 export type Freshness = "live" | "cached" | "historical" | "unavailable";
@@ -22,6 +22,8 @@ export type Body =
 export type Measure = { label: string; unit: string; better: "low" | "high" | "none"; topic: Topic; values: Record<string, number> };
 export type Section = {
   id: string; title: string; topic: Topic; bodies: Body[]; sources: Source[];
+  /** What JARVIS offered to look into. "Yes" opens it. */
+  offer?: { business: string; topic: Topic };
   /** Said while the section is on show. */
   say: string;
   /** Said when asked to explain it: how it was measured and what it means. */

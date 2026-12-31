@@ -62,7 +62,7 @@ typed text, AI (optional) ------------------------------+       |
 
 | Suite | Where | What is real |
 |---|---|---|
-| 359 logic tests, the phone ones included | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
+| 368 logic tests, the phone ones included | Linux and Windows | Gesture engine on a synthetic articulated hand, speech commands, policy, AI and GitHub against stand-in servers, files, presence, audit log |
 | 71 whole-app tests | Linux virtual desktop | The real app, pointer, windows and volume. Photographs of hands through a virtual camera. Recorded synthetic speech and generated claps through a virtual microphone |
 | 8 device tests | A real Home Assistant 2026.2.3 | Light, dimming, plug, blind, button, scene, sensor; a door lock stays locked. The devices behind it are simulated |
 | 10 input and power tests | Windows Server, GitHub Actions | A window of our own records the clicks, drags and scrolls Windows delivers. Tabs in the real Edge. The display page of Settings. A real shutdown and restart, each started and taken back within five seconds. The lock screen |
@@ -149,7 +149,7 @@ The web page and the Android app share the Windows version's interface, gesture 
 
 | Suite | Where | What is real |
 |---|---|---|
-| 16 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
+| 28 page tests | Phone-sized Chromium | Layout on five screens, photographs of hands through a virtual camera, camera release, refusals. The browser's speech service is replaced by a stand-in |
 | 21 app tests | Android 15 emulator, GitHub Actions | A recorded "Jarvis, increase my system volume" changes the phone's volume. Mute, brightness, torch, opening Settings, camera frames through hand tracking, an alarm that Android then lists, next, pause and play reaching another player, wrong AI key, key encryption, spoken reply, microphone released |
 | Speech test | Same emulator | 24 recorded commands: 76 of 82 words right, 0.16 s each. Then hundreds more without a break (837 in the longest run): memory did not grow |
 | Install, update, remove | Android 8, 10, 13 and 16 emulators | Installs, updates over itself and starts. The emulators with an outdated web view show how to update it, with a button. On Android 10, an app opened in the very moment an update finishes can be closed by Android itself (4 of 30 tries, each time the first update after starting the phone). Opening it again works |
@@ -186,7 +186,7 @@ Measured on the installed release build in an Android 15 emulator without a grap
 
 Not measured: battery drain, warmth and smoothness on a real phone, and phones with very little memory. Drawing in the emulator is slow (most frames late), which says little about a phone with a graphics chip.
 
-## 8. The conversational desk (version 0.5.0)
+## 8. The conversational desk (version 0.5.0, completed in 0.5.1)
 
 ```
 speech or text -> understand (rules, no AI needed) -> presenter -> parts, one after another
@@ -221,6 +221,7 @@ speech or text -> understand (rules, no AI needed) -> presenter -> parts, one af
 | Members, sales, costs, alerts, AI agents, tasks | BLOCKED. Orion's database is empty and has no owner account yet. Tested with a stand-in that answers in the same shapes |
 | Builds and code of CozyWash, DAWG Clothing and Ocean Breeze | Their repositories are private |
 | Processor, memory and traffic of the servers | PROPOSED. Needs a Cloudflare access key |
+| Forecasts | PROPOSED. There is no history to work from, and JARVIS does not guess |
 | Maps, and screenshots of the companies' apps | PROPOSED. There is no source of places, and no service that takes the pictures |
 | Trends of members and sales | PROPOSED. Orion keeps only the newest report, so there is no history to draw |
 | The AI's own answers | PARTIAL. Streaming is tested against a stand-in. No Claude API key was available |
