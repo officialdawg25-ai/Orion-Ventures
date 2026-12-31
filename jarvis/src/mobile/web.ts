@@ -4,6 +4,8 @@ import type { Settings } from "../core/settings";
 import type { Stats } from "../main/telemetry";
 import { check, createBridge, type Speech, type SpeechEvent } from "./brain";
 import type { Device } from "./device";
+import { fetchNet } from "../core/desk/net";
+import { listenMs } from "../core/settings";
 
 type Battery = { level: number; charging: boolean }; type Nav = Navigator & { getBattery?: () => Promise<Battery>; connection?: { type?: string } };
 type Rec = { lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number; start(): void; abort(): void; onstart: () => void; onspeechstart: () => void; onspeechend: () => void; onresult: (e: { results: { [i: number]: { [j: number]: { transcript: string }; isFinal: boolean }; length: number } }) => void; onerror: (e: { error: string }) => void; onend: () => void };
@@ -32,23 +34,31 @@ class BrowserSpeech implements Speech {
     r.onend = () => {
       if (this.rec !== r) return; this.rec = null; this.emit({ t: "vad", active: false });
       if (why === "not-allowed" || why === "service-not-allowed") { this.quit("The browser is blocking the microphone. Allow it for this site."); return; } if (why === "network") { this.quit("Speech recognition needs the internet, and the browser couldn't reach it."); return; } if (why === "audio-capture") { this.quit("No microphone was found."); return; }
-      if (heard) { this.fails = 0; this.emit({ t: "text", text: heard }); setTimeout(() => this.turn(), 500); } else if (++this.fails < 2) this.turn(); else this.quit("");
+      if (heard) { this.fails = 0; this.emit({ t: "text", text: heard }); setTimeout(() => this.turn(), 500); } else if (++this.fails < this.patience) this.turn(); else this.quit("");
     };
     try { r.start(); } catch (e) { this.rec = null; this.quit(e instanceof Error ? e.message : String(e)); }
   }
   private quit(why: string) { this.stop(); this.ended(why); }
+  /** Silent turns before the microphone goes off by itself. Each turn is a few seconds. */
+  private patience = 2; configure(v: Settings["voice"]) { this.patience = v.mode === "open" ? Math.round(listenMs(v) / 15000) : 2; }
   listen() { this.fails = 0; this.turn(); }
   speaking(on: boolean) { this.talking = on; if (on) { const r = this.rec; this.rec = null; r?.abort(); } else setTimeout(() => this.turn(), 250); }
-  reset() {}
+  /** The conversation is over: back to off, since a page has no wake word. */
+  reset() { if (this.on) this.quit(""); }
 }
 
+const SESSION = "sb-blbtppjqbpcuoivvqqhe-auth-token";
 export function web(version: string): Bridge {
   const speech = new BrowserSpeech();
   // iPhones only speak after a touch has allowed it once.
   addEventListener("pointerup", () => { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
   return createBridge({
     device, version, store: localStorage, phone: { kind: "web", panels: ["system", "conversation", "activity", "tracking", "clock", "settings"], mic: (ended) => speech.port(ended) },
-    speech: (on, _v: Settings["voice"]) => { speech.emit = on; queueMicrotask(() => on(Recognition() ? { t: "ready", ms: 0 } : { t: "error", message: "This browser can't recognise speech. You can type instead." })); return speech; },
+    net: fetchNet({ opaque: true }),
+    // The Orion site in this browser keeps its sign-in under the same name, so one sign-in serves both.
+    vault: { load: () => localStorage.getItem(SESSION), save: (v) => { if (v === null) localStorage.removeItem(SESSION); else localStorage.setItem(SESSION, v); } },
+    save: async (name, html) => { const u = URL.createObjectURL(new Blob([html], { type: "text/html" })), a = document.createElement("a"); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return { ok: true, where: "your downloads", verified: false }; }, // a page can't look whether it arrived
+    speech: (on, v: Settings["voice"]) => { speech.emit = on; speech.configure(v); queueMicrotask(() => on(Recognition() ? { t: "ready", ms: 0 } : { t: "error", message: "This browser can't recognise speech. You can type instead." })); return speech; },
     checks: () => [
       check("Hand tracking", async () => { if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser gives no access to the camera"); const r = await fetch(new URL("vision/hand_landmarker.task", document.baseURI), { method: "HEAD" }); if (!r.ok || r.headers.get("content-type")?.includes("html")) throw new Error("The hand model is missing"); return "Runs on this phone"; }),
       check("Speech recognition", async () => { if (!Recognition()) throw new Error("Not in this browser. Typing works"); return "Provided by your browser"; }),

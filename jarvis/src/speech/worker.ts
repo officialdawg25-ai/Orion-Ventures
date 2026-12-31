@@ -8,7 +8,7 @@ import { ClapDetector, DEFAULT_CLAP, type ClapConfig } from "../core/clap";
 const sherpa = require("sherpa-onnx-node");
 const SR = 16000;
 export type SpeechOut = { t: "ready"; ms: number } | { t: "error"; message: string } | { t: "wake" } | { t: "clap" } | { t: "vad"; active: boolean } | { t: "text"; text: string; wake: boolean; ms: number; seconds: number } | { t: "listening"; on: boolean };
-export type SpeechIn = { t: "init"; models: string; tmp: string; wake: number; check?: string; clap?: Partial<ClapConfig> } | { t: "audio"; s: Float32Array } | { t: "listen"; ms: number } | { t: "speaking"; on: boolean } | { t: "clap"; cfg: Partial<ClapConfig> } | { t: "reset" };
+export type SpeechIn = { t: "init"; models: string; tmp: string; wake: number; check?: string; clap?: Partial<ClapConfig> } | { t: "audio"; s: Float32Array } | { t: "listen"; ms: number } | { t: "speaking"; on: boolean; barge?: boolean } | { t: "clap"; cfg: Partial<ClapConfig> } | { t: "reset" };
 
 export class SpeechEngine {
   private kws: any; private ks: any; private vad: any; private asr: any;
@@ -42,9 +42,13 @@ export class SpeechEngine {
   setClap(c: Partial<ClapConfig>) { this.clap.cfg = { ...this.clap.cfg, ...c }; }
   /** Accept speech without the wake word for a while (follow-ups and approvals). Time is counted in audio samples. */
   listen(ms: number) { this.armedUntil = Math.max(this.armedUntil, this.n + (ms / 1000) * SR); if (ms > 0 && !this.armed) { this.armed = true; this.out({ t: "listening", on: true }); } }
-  /** While the assistant talks, its own voice reaches the microphone. Only the wake word can interrupt it. */
-  speaking(on: boolean) {
-    if (on) { if (this.speakingSince < 0) this.speakingSince = this.n; } else if (this.speakingSince >= 0) { this.spokeUntil = this.n + 0.25 * SR; if (this.armed) this.armedUntil = Math.max(this.armedUntil, this.n + 6 * SR); this.speakingSince = -1; }
+  /**
+   * While the assistant talks, its own voice reaches the microphone. Only the wake word can interrupt it, unless the conversation is open:
+   * then everything is recognised, and the assistant takes its own words out. Never while it waits for an approval, which it could otherwise give itself.
+   */
+  private barge = false;
+  speaking(on: boolean, barge = false) {
+    if (on) { this.barge = barge && this.armed; if (this.speakingSince < 0) this.speakingSince = this.n; } else if (this.speakingSince >= 0) { this.spokeUntil = this.n + 0.25 * SR; if (this.armed) this.armedUntil = Math.max(this.armedUntil, this.n + 6 * SR); this.speakingSince = -1; }
   }
   reset() { this.vad?.reset(); this.armedUntil = -1; this.wakeAt = -1e12; this.rest = new Float32Array(0); if (this.armed) { this.armed = false; this.out({ t: "listening", on: false }); } }
 
@@ -72,7 +76,7 @@ export class SpeechEngine {
     const start = this.n - samples.length - 0.5 * SR; // the segment is released after the closing silence
     const wake = this.wakeAt >= start - 0.3 * SR;
     const overOwnVoice = (this.speakingSince >= 0 && start + samples.length > this.speakingSince) || start < this.spokeUntil - 0.25 * SR;
-    if (!wake && (overOwnVoice || !this.armed || start > this.armedUntil)) return; // not for us: never transcribed
+    if (!wake && !(this.barge && this.armed && overOwnVoice) && (overOwnVoice || !this.armed || start > this.armedUntil)) return; // not for us: never transcribed
     const t0 = Date.now(), pad = new Float32Array(samples.length + 0.4 * SR); pad.set(samples, 0.2 * SR);
     const st = this.asr.createStream(); st.acceptWaveform({ sampleRate: SR, samples: pad }); this.asr.decode(st);
     const text = String(this.asr.getResult(st).text ?? "").trim();
@@ -85,7 +89,7 @@ if (port) {
   const e = new SpeechEngine((m) => port.postMessage(m));
   port.on("message", ({ data: m }) => {
     try {
-      if (m.t === "init") e.init(m); else if (m.t === "audio") e.audio(m.s); else if (m.t === "listen") e.listen(m.ms); else if (m.t === "speaking") e.speaking(m.on); else if (m.t === "clap") e.setClap(m.cfg); else if (m.t === "reset") e.reset();
+      if (m.t === "init") e.init(m); else if (m.t === "audio") e.audio(m.s); else if (m.t === "listen") e.listen(m.ms); else if (m.t === "speaking") e.speaking(m.on, m.barge); else if (m.t === "clap") e.setClap(m.cfg); else if (m.t === "reset") e.reset();
     } catch (x) { port.postMessage({ t: "error", message: x instanceof Error ? x.message : String(x) }); }
   });
 }

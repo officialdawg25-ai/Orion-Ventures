@@ -5,9 +5,9 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: microphone=(self), camera=(), geolocation=()
 
-# JARVIS on a phone: needs the camera, and WebAssembly for hand tracking. Pictures are processed in the page; nothing here can send them anywhere.
+# JARVIS on a phone: needs the camera, and WebAssembly for hand tracking. Pictures are processed in the page. It may only read the addresses listed here: public repository records, the companies' own sites, and Orion's database for a signed-in person.
 /jarvis/*
   ! Content-Security-Policy
   ! Permissions-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://api.github.com https://orion-ventures.officialdawg25.workers.dev https://vybe.officialdawg25.workers.dev https://learnora.officialdawg25.workers.dev https://cozywash.officialdawg25.workers.dev https://dawg.officialdawg25.workers.dev https://ocean-breeze.officialdawg25.workers.dev https://noctra-hours.pages.dev https://blbtppjqbpcuoivvqqhe.supabase.co https://ukgtcungmisthtmknxni.supabase.co https://gkloowmlfxfrwcxggnzl.supabase.co https://nfqnklejvxoymbuqwxzu.supabase.co https://rrvbhdpgcqhdlajlfnkd.supabase.co; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
   Permissions-Policy: camera=(self), microphone=(self), geolocation=()
