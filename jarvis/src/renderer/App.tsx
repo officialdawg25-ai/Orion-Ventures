@@ -2,21 +2,20 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import type { Execution } from "../core/engine";
 import { HOLD_MS } from "../core/card";
 import { closeHolo, openHolo, runCalibration, startCamera, startMic, stopCamera, stopMic, save, voice } from "./app-core";
-import { startCore, TONE, type CoreInput } from "./core3d";
-import { here, phone } from "./device";
+import { Core } from "./core";
+import { Icon } from "./icons";
+import { Rail, Sheet, Trail } from "./nav";
+import { useSignal } from "./now";
+import { COMPACT, here, phone } from "./device";
 import { MENU, slot } from "./interact";
-import { PanelBody } from "./panels";
-import { Holo } from "./desk";
+import { Holo, useMedia } from "./desk";
 import { Settings } from "./Settings";
 import { get, live, PANELS, pending, set, useStore, type PanelName } from "./store";
 import type { Side } from "../core/hand";
 
 const J = window.jarvis;
-const tone = () => { const s = get(); return s.phase === "approval" ? TONE.approval : s.phase === "thinking" ? TONE.thinking : s.speech.listening || s.phase === "listening" ? TONE.listening : TONE.idle; };
-export const coreInput = (): CoreInput => { const s = get(), x = s.stats.at(-1); return { level: live.micLevel(), speaking: s.speaking, cpu: (phone ? x?.power?.battery?.percent ?? 0 : x?.cpuPct ?? 0) / 100, mem: (x?.memPct ?? 0) / 100, tone: tone(), paused: s.hidden || s.view === "holo" }; };
-
 export function App() {
-  const view = useStore((s) => s.view), settings = useStore((s) => s.settingsOpen), onboarding = useStore((s) => s.onboarding), calibrating = useStore((s) => s.calibrating);
+  const view = useStore((s) => s.view), sheet = useStore((s) => s.sheet), settings = useStore((s) => s.settingsOpen), onboarding = useStore((s) => s.onboarding), calibrating = useStore((s) => s.calibrating);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key !== "Escape") return; const s = get(); if (s.calibrating) return; if (pending(s)) void J.reject(); else if (s.settingsOpen) set({ settingsOpen: false }); else if (s.sheet) set({ sheet: null }); else if (s.full) set({ full: null }); else if (s.view === "holo") closeHolo(); };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
@@ -24,6 +23,7 @@ export function App() {
   return <>
     {view === "boot" ? <Boot /> : view === "holo" ? <Holo /> : <Hud />}
     {settings && view === "hud" && <div className="modal" role="dialog" aria-label="Settings" data-solid><header><h2>Settings</h2><button className="quiet" onClick={() => set({ settingsOpen: false })}>Close</button></header><Settings /></div>}
+    {sheet && view !== "boot" && <Sheet />}
     {onboarding && view !== "boot" && <Onboarding />}
     {calibrating && <Calibration />}
     <Approval /><Cursors />
@@ -33,7 +33,7 @@ export function App() {
 // ---- start-up: each line is the result of a real check ----------------------------------------------------------------------
 function Boot() {
   const b = useStore((s) => s.boot), [n, setN] = useState(0);
-  useEffect(() => { if (!b) return; if (n < b.checks.length) { const t = setTimeout(() => setN(n + 1), 110); return () => clearTimeout(t); } const t = setTimeout(() => set({ view: "hud" }), 900); return () => clearTimeout(t); }, [b, n]);
+  useEffect(() => { if (!b) return; if (n < b.checks.length) { const t = setTimeout(() => setN(n + 1), 45); return () => clearTimeout(t); } const t = setTimeout(() => set({ view: "hud" }), 420); return () => clearTimeout(t); }, [b, n]);
   const bad = b?.checks.filter((c) => !c.ok && c.name !== "AI conversation") ?? [];
   return <main className="boot" onClick={() => b && set({ view: "hud" })}>
     <div className="boot-mark"><h1>J.A.R.V.I.S.</h1><p>{b ? `Orion Ventures, version ${b.version}` : `Checking this ${here}`}</p></div>
@@ -49,32 +49,26 @@ export function Sensors() {
   const word = { off: "off", starting: "starting", on: "on", error: "unavailable" };
   return <div className="sensors">
     <button className={`sensor ${cam}`} aria-pressed={cam === "on"} title={err.camera || undefined} onClick={async () => { if (cam === "on" || cam === "starting") stopCamera(); else { await allow("camera"); await startCamera(); } }}><i />Camera {word[cam]}</button>
-    <button className={`sensor ${mic}`} aria-pressed={mic === "on"} title={err.mic || undefined} onClick={async () => { if (mic === "on" || mic === "starting") stopMic(); else { await allow("voice"); await startMic(); } }}><i /><span>Mic<span className="long">rophone</span> {word[mic]}</span></button>
+    <button className={`sensor ${mic}`} aria-pressed={mic === "on"} title={err.mic || undefined} onClick={async () => { if (mic === "on" || mic === "starting") stopMic(); else { await allow("voice"); await startMic(); } }}><i /><span>Microphone {word[mic]}</span></button>
   </div>;
 }
 export function Clock({ big }: { big?: boolean }) { const [t, setT] = useState(() => new Date()); useEffect(() => { const i = setInterval(() => setT(new Date()), 1000); return () => clearInterval(i); }, []); return <div className={big ? "clock big" : "clock"}><b>{t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b><span>{t.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</span></div>; }
 
-export function status(s: ReturnType<typeof get>) {
-  if (s.phase === "approval") return "Waiting for your answer"; if (s.phase === "thinking") return "Thinking"; if (s.phase === "executing") return "Working"; if (s.phase === "presenting") return "Presenting"; if (s.speaking) return "Speaking";
-  if (s.speech.error) return s.speech.error; if (s.mic === "error") return s.sensorError.mic; if (s.mic !== "on") return phone?.kind === "web" ? "Tap Talk, then speak" : "Microphone is off"; if (!s.speech.ready) return "Loading speech recognition"; if (s.speech.listening || s.phase === "listening") return s.speech.vad ? "Hearing you" : "Listening"; return phone?.kind === "web" ? "Microphone is on" : "Say “Jarvis”";
-}
 function Hud() {
-  const st = useStore(status), heard = useStore((s) => s.turns.findLast((t) => t.role === "user")?.text), said = useStore((s) => s.turns.findLast((t) => t.role === "assistant")?.text), camErr = useStore((s) => s.sensorError.camera), present = useStore((s) => s.present), update = useStore((s) => s.update), cam = useStore((s) => s.camera);
-  return <main className="hud">
-    <header className="bar"><strong>J.A.R.V.I.S.</strong><Sensors />{present === false && <span className="note">Nobody {phone ? "in view" : "at the desk"}</span>}{update && <button className="quiet" onClick={() => { set({ update: null }); void J.run("app.update", {}, "ui"); }}>Version {update.version} is out</button>}<Clock /></header>
-    <section className="left" aria-label="System"><h2>System</h2><PanelBody name="system" /></section>
+  const n = useSignal(), heard = useStore((s) => s.turns.findLast((t) => t.role === "user")?.text), said = useStore((s) => s.turns.findLast((t) => t.role === "assistant")?.text), camErr = useStore((s) => s.sensorError.camera), present = useStore((s) => s.present), update = useStore((s) => s.update), cam = useStore((s) => s.camera), trail = useStore((s) => s.trail), small = useMedia(COMPACT), busy = trail && trail.steps.length > 1 && (!trail.end || trail.end === "failed" || trail.end === "partial") ? trail : null;
+  return <main className={`hud ${small ? "small" : "large"}`}>
+    <header className="bar"><strong>J.A.R.V.I.S.<small>Orion Intelligence</small></strong><Sensors />{present === false && <span className="note">Nobody {phone ? "in view" : "at the desk"}</span>}{update && <button className="quiet" onClick={() => { set({ update: null }); void J.run("app.update", {}, "ui"); }}>Version {update.version} is out</button>}<Clock /></header>
+    {!small && <Rail />}
     <section className="centre">
-      <Core /><p className="state" role="status">{st}</p>
-      <div className="talk" aria-live="polite">{heard && <p className="heard">{heard}</p>}{said && <p className="said">{said}</p>}</div>
-      <Wave />
+      <Core /><div className="now"><p className="state" role="status">{n.word}</p><p className="why">{n.detail}</p></div>
+      <div className="talk" aria-live="polite">{heard && <p className="heard">{heard}</p>}{busy ? <Trail t={busy} /> : said && <p className="said" tabIndex={0}>{said}</p>}</div>
     </section>
-    <section className="right" aria-label="Activity"><h2>Activity</h2><PanelBody name="activity" /></section>
     <footer className="dock">
-      {phone && <Talk />}<button className={phone ? "" : "primary"} onClick={() => void openHolo()}>Open holo desk</button>
+      <Ask />{phone && <Talk />}
+      {small && <button className="menukey" onClick={() => set({ sheet: "menu" })}><Icon n="menu" />Menu</button>}<button className={phone ? "" : "primary"} onClick={() => void openHolo()}>Open holo desk</button>
       {!phone && <><button disabled={cam !== "on"} title={cam !== "on" ? "Turn the camera on first" : undefined} onClick={() => void J.desktopPointer(true)}>Control the desktop by hand</button>
       <button onClick={() => void J.run("screen.screenshot", {}, "ui")}>Screenshot</button></>}
-      <Ask />
-      <button className="quiet" onClick={() => set({ settingsOpen: true })}>Settings</button>{phone?.kind !== "web" && <button className="quiet" onClick={() => void J.hide()}>Hide</button>}
+      {phone?.kind !== "web" && !small && <button className="quiet" onClick={() => void J.hide()}>Hide</button>}
       {camErr && <p className="error" role="alert">{camErr}</p>}
     </footer>
   </main>;
@@ -84,24 +78,7 @@ function Talk() {
   const mic = useStore((s) => s.mic), talking = useStore((s) => s.speaking), on = mic === "on" || mic === "starting";
   return <button className={`primary talkkey ${on ? "live" : ""}`} aria-pressed={on} onClick={async () => { if (talking) { voice.hush(); void J.interrupt(); if (on) return; } if (on) { stopMic(); return; } const v = get().settings!.voice; if (!v.allowed) await save({ voice: { ...v, allowed: true } }); await startMic(); }}>{talking && on ? "Stop talking" : on ? "Stop listening" : "Talk"}</button>;
 }
-const EXAMPLE = phone?.kind === "android" ? "flashlight on" : phone ? "open the holo desk" : "open my browser";
-export function Ask({ hint }: { hint?: string }) { const [t, setT] = useState(""); return <form className="ask" onSubmit={(e) => { e.preventDefault(); if (t.trim()) { void J.hear(t.trim()); setT(""); } }}><input aria-label="Command" placeholder={hint ?? `Type a command, for example “${EXAMPLE}”`} value={t} onChange={(e) => setT(e.target.value)} /></form>; }
-function Core() {
-  const ref = useRef<HTMLCanvasElement>(null), [flat, setFlat] = useState(false), x = useStore((s) => s.stats.at(-1));
-  // Phones do not tell apps how busy the processor is, so the outer ring shows the battery there.
-  const outer = phone ? x?.power?.battery?.percent : x?.cpuPct, name = phone ? "Battery" : "Processor", mem = x?.memTotalGB ? Math.round(x.memPct) : null, no = phone ? "not reported" : "not available";
-  useEffect(() => { const stop = startCore(ref.current!, coreInput); if (!stop) setFlat(true); return () => stop?.(); }, []);
-  return <div className="core" role="img" aria-label={`${name} ${outer ?? "unknown"} percent, memory ${mem ?? "unknown"} percent`}>{!flat && <canvas ref={ref} />}{flat && <svg viewBox="-110 -110 220 220">{([[100, (outer ?? 0) / 100], [84, (x?.memPct ?? 0) / 100]] as const).map(([r, v]) => <g key={r}><circle r={r} className="track" /><circle r={r} className="arc" pathLength={1} strokeDasharray={`${v} 1`} transform="rotate(-90)" /></g>)}<text y={6} className="big">{outer != null ? `${Math.round(outer)}%` : ""}</text><text y={26}>{name.toLowerCase()}</text></svg>}<span className="key cpu">{name} {outer != null ? `${Math.round(outer)}%` : no}</span>{(mem != null || phone?.kind !== "web") && <span className="key mem">Memory {mem != null ? `${mem}%` : no}</span>}</div>;
-}
-/** The last few seconds of real microphone level. Flat when the microphone is off. */
-function Wave() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { const c = ref.current!, g = c.getContext("2d")!, h = new Float32Array(90); let i = 0, still = 0; const t = setInterval(() => { if (get().hidden) return; const v = (h[i++ % 90] = live.micLevel()), on = get().mic === "on";
-    still = v || on ? 0 : still + 1; if (still > 90 && still % 40) return; // a flat line needs no redrawing, only a look every two seconds in case its size changed
-    const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2); g.fillStyle = get().mic === "on" ? "#5cc8f5" : "#2a3947"; for (let k = 0; k < 90; k++) { const v = Math.max(0.03, h[(i + k) % 90]) * H; g.globalAlpha = 0.25 + (0.75 * k) / 90; g.fillRect((k * W) / 90, (H - v) / 2, W / 90 - 3, v); } }, 50); return () => clearInterval(t); }, []);
-  return <canvas className="wave" ref={ref} aria-hidden />;
-}
-
+export function Ask({ hint }: { hint?: string }) { const [t, setT] = useState(""); return <form className="ask" onSubmit={(e) => { e.preventDefault(); if (t.trim()) { void J.hear(t.trim()); setT(""); } }}><input aria-label="Command" placeholder={hint ?? "Ask or tell JARVIS"} value={t} onChange={(e) => setT(e.target.value)} /></form>; }
 // ---- approval -----------------------------------------------------------------------------------------------------------------------
 function Approval() {
   const e = useStore(pending); return e ? <Card key={e.id} e={e} /> : null;

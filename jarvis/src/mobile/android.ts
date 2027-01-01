@@ -47,7 +47,7 @@ export function android(n: Native): Bridge {
   };
   let hasKey = false; const info = call<{ version: string; hasKey: boolean; model: string; android: string; voices: string[] }>("info").then((i) => { hasKey = i.hasKey; voices = i.voices.map((name) => ({ name })); return i; });
   const bridge = createBridge({
-    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), sensors: (on) => void call("awake", { on }).catch(() => {}), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "settings"], voice },
+    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), sensors: (on) => void call("awake", { on }).catch(() => {}), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "memory", "settings"], voice },
     // The page itself can't reach the internet. Android asks for it, and only at the addresses on its own list.
     net: { request: (url, o) => call("reach", { url, method: o?.method ?? "GET", headers: o?.headers ?? {}, ...(o?.body ? { body: o.body } : {}) }), probe: (url) => call("probe", { url }) },
     vault: { load: () => call<string | null>("vaultLoad"), save: (v) => call<void>("vaultSave", { v }) }, save: (name, html) => call("saveReport", { name, html }),

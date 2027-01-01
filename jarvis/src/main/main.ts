@@ -89,7 +89,7 @@ function syncOverlay() { if (!overlay || overlay.isDestroyed()) return; if (!vis
 
 function createWindows() {
   const b = screen.getPrimaryDisplay().bounds;
-  win = new BrowserWindow({ ...b, ...(TEST ? { width: 1600, height: 900 } : {}), show: false, frame: false, backgroundColor: "#05080c", title: "Orion JARVIS", icon: path.join(root, "renderer", "icon.png"), webPreferences: webPreferences() });
+  win = new BrowserWindow({ ...b, ...(TEST ? { width: 1600, height: 900 } : {}), show: false, frame: false, backgroundColor: "#030506", title: "Orion JARVIS", icon: path.join(root, "renderer", "icon.png"), webPreferences: webPreferences() });
   overlay = new BrowserWindow({ ...b, show: false, frame: false, transparent: true, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, alwaysOnTop: true, title: "Orion JARVIS overlay", webPreferences: webPreferences() });
   overlay.setIgnoreMouseEvents(true); overlay.setContentProtection(false);
   void win.loadURL(`jarvis://app/index.html${TEST ? "#test" : ""}`); void overlay.loadURL("jarvis://app/overlay.html");
@@ -163,13 +163,13 @@ function init() {
     devices, github: new GitHub(() => secrets.github ?? null, GITHUB), update: checkUpdate, openSettings: async (u) => { if (process.platform !== "win32") throw new Error("Windows settings only exist on Windows"); if (!/^ms-settings:[a-z-]*$/.test(u)) throw new Error("that isn't a settings page"); await shell.openExternal(u); },
     projectRoots, ownPid: process.pid });
   reports = dir("documents");
-  desk = createDesk({ net, readings: kept("readings.json"), memory: kept("desk.json"), vault, save: saveReport, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), ui });
+  desk = createDesk({ net, readings: kept("readings.json"), memory: kept("desk.json"), vault, save: saveReport, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), trace: (v) => push({ ch: "trace", v }), ui });
   engine = new ActionEngine([...built.tools, ...desk.tools], { audit: (e) => audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); syncOverlay(); } });
   loadSecrets(); if (devices.ready) void devices.list().catch(() => {}); // so that the first command knows what is a lamp
   ai = new Ai(engine, () => settings.ai); const k = loadKey(); if (k) ai.setKey(k, process.env.ANTHROPIC_BASE_URL);
   assistant = new Assistant({
     engine, ai, knowsApp: async (n) => !!best(n, await host.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (text, id) => push({ ch: "say", v: { id, text } }), hush: () => push({ ch: "hush", v: null }), ui, activate: (how) => { if (!visible && !desktop) show(how); },
-    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech?.postMessage({ t: "reset" }), desk: desk.presenter, voiceActive: () => sp.vad,
+    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech?.postMessage({ t: "listen", ms }), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech?.postMessage({ t: "reset" }), desk: desk.presenter, trace: desk.trace, voiceActive: () => sp.vad,
   });
   void desk.orion.start();
 }

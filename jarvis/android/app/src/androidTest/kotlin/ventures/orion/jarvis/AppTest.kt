@@ -132,7 +132,7 @@ class AppTest {
         until("the camera to start with the desk", 60) { js("document.querySelector('.sensor').textContent") == "\"Camera on\"" }
         // The desk keeps its windows between starts, so the second time this one is already there.
         if (again) until("the window that was open last time") { js("!!document.querySelector('[data-panel=tracking]')") == "true" }
-        else { js("document.querySelector('button[aria-label=More]').click()"); until("the list of tools") { js("(()=>{const b=[...document.querySelectorAll('.sheet .tools button')].find(b=>b.textContent.includes('Tracking'));b?.click();return !!b})()") == "true" } }; until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
+        else { js("document.querySelector('button[aria-label=Menu]').click()"); until("the list of tools") { js("(()=>{const b=[...document.querySelectorAll('.sheet .tools button')].find(b=>b.textContent.includes('Tracking'));b?.click();return !!b})()") == "true" } }; until("hand tracking to measure frames", 90) { js("document.body.innerText").contains("frames a second") }
         note("tracking: ${js("[...document.querySelectorAll('.panel .foot')].map(e=>e.innerText).join()")}"); note("h: tracking measured"); if (!again) { shot("2-holo"); note("h: picture taken") }
         note("h: in front: ${sh("dumpsys window").lines().firstOrNull { "mCurrentFocus" in it }?.trim()}"); sh("input keyevent KEYCODE_BACK"); note("h: back pressed"); until("back to close the desk") { js("!!document.querySelector('.hud')") == "true" }; note("h: desk closed")
     }

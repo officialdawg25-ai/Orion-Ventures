@@ -3,11 +3,11 @@ import { execFileSync } from "node:child_process"; import { mkdirSync } from "no
 import { chromium, devices, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hand, mix, SHAPES, type Shape } from "../hand-model"; import { handVideo } from "../fixtures/hands"; import { serve } from "./site";
-const out = path.resolve(".cache/phone-e2e"), shots = path.resolve("test-results/phone"), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const out = path.resolve(process.env.PHONE_BUILT ?? ".cache/phone-e2e"), shots = path.resolve("test-results/phone"), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let b: Browser, url = "", server: Server;
 beforeAll(async () => {
   mkdirSync(shots, { recursive: true }); const video = await handVideo();
-  execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "-c", "vite.mobile.config.ts", "--mode", "e2e", "--logLevel", "warn"], { env: { ...process.env, JARVIS_OUT: out }, stdio: "inherit" }); ({ url, server } = await serve(out));
+  if (!process.env.PHONE_BUILT) execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "-c", "vite.mobile.config.ts", "--mode", "e2e", "--logLevel", "warn"], { env: { ...process.env, JARVIS_OUT: out }, stdio: "inherit" }); ({ url, server } = await serve(out));
   b = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`, "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"] });
 }, 180000);
 afterAll(async () => { await b?.close(); server?.close(); });
@@ -20,6 +20,8 @@ async function open(o: { perms?: string[]; device?: string; settings?: object } 
   await p.goto(url); return { c, p, errors };
 }
 const ready = { onboarded: true, camera: { allowed: true }, voice: { allowed: true, honorific: "" } }, hud = (p: Page) => p.locator(".hud").waitFor({ timeout: 25000 });
+/** Settings are in the menu on a phone, and in the rail on a larger screen. */
+const settings = async (p: Page) => { const menu = p.locator(".hud .menukey"); if (await menu.count()) { await menu.click(); await p.locator(".sheet .tools button", { hasText: "Settings" }).click(); } else await p.locator(".rail button", { hasText: "Settings" }).click(); };
 const overflow = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".hud button, .hud input, .holo button, .modal button, .modal select, .panel")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest("nav, .suggest") && (r.left < -1 || r.right > innerWidth + 1); }).map((e) => e.textContent || e.className));
 
 it("rests when nobody uses it, and starts again when asked", async () => {
@@ -45,7 +47,7 @@ describe("in use", () => {
   it("sees real hands through the camera, on the phone itself", async () => {
     const { c, p, errors } = await open({ settings: ready }); const away: string[] = []; p.on("request", (r) => { if (!r.url().startsWith(url) && !/^(blob|data):/.test(r.url())) away.push(r.url()); }); await hud(p); await p.getByRole("button", { name: "Open holo desk" }).click();
     const seen = new Set<string>(); const end = Date.now() + 25000; while (Date.now() < end && !["fist", "point", "two", "thumb_up"].every((x) => seen.has(x))) { for (const x of await p.evaluate(() => (window as any).__t.live.pointers.map((q: any) => q.pose))) seen.add(x); await sleep(60); }
-    await p.getByRole("button", { name: "More", exact: true }).click(); await p.locator(".sheet .tools button", { hasText: "Tracking" }).click(); await sleep(1200); await p.screenshot({ path: `${shots}/4-holo.png` }); console.log([...seen], await p.evaluate(() => (window as any).__t.get().vision));
+    await p.getByRole("button", { name: "Menu", exact: true }).click(); await p.locator(".sheet .tools button", { hasText: "Tracking" }).click(); await sleep(1200); await p.screenshot({ path: `${shots}/4-holo.png` }); console.log([...seen], await p.evaluate(() => (window as any).__t.get().vision));
     for (const x of ["fist", "point", "two", "thumb_up"]) expect(seen).toContain(x); const box = (await p.locator('[data-panel="tracking"]').boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(412); expect(await overflow(p)).toEqual([]); expect(away).toEqual([]); expect(errors.filter((e) => !/XNNPACK|INFO|W\d{4}/.test(e))).toEqual([]);
     await p.getByRole("button", { name: /^Camera/ }).click(); await sleep(300); expect(await p.evaluate(() => [(window as any).__t.get().camera, document.querySelector("video")!.srcObject])).toEqual(["off", null]); await c.close();
   }, 60000);
@@ -67,7 +69,7 @@ describe("in use", () => {
     const [pop] = await Promise.all([c.waitForEvent("page"), ask("search for weather in lagos")]); expect(pop.url() || "about:blank").toMatch(/google|blank|chrome-error/); await p.bringToFront(); await p.screenshot({ path: `${shots}/6-answers.png`, fullPage: true }); await c.close();
   });
   it("switches everything off when the page is put away", async () => { const { c, p } = await open({ settings: ready }); await hud(p); await p.getByRole("button", { name: /^Camera/ }).click(); await p.waitForFunction(() => (window as any).__t.get().camera === "on", null, { timeout: 20000 }); await p.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }); expect(await p.evaluate(() => (window as any).__t.get().camera)).toBe("off"); await p.evaluate(() => { Object.defineProperty(document, "hidden", { value: false, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }); await p.waitForFunction(() => (window as any).__t.get().camera === "on", null, { timeout: 20000 }); await c.close(); }, 60000);
-  it.each(["iPhone SE", "Galaxy S9+", "Pixel 7 landscape", "iPad Mini"])("fits %s", async (device) => { const { c, p } = await open({ device, settings: ready }); await hud(p); await sleep(400); const n = device.replace(/\W/g, ""); await p.screenshot({ path: `${shots}/7-${n}.png` }); expect(await overflow(p)).toEqual([]); await p.getByRole("button", { name: "Settings" }).click(); await sleep(300); await p.screenshot({ path: `${shots}/8-${n}-settings.png` }); expect(await overflow(p)).toEqual([]); expect(await p.locator(".settings").innerText()).not.toMatch(/Windows, in|project folder|this computer/); await c.close(); });
+  it.each(["iPhone SE", "Galaxy S9+", "Pixel 7 landscape", "iPad Mini"])("fits %s", async (device) => { const { c, p } = await open({ device, settings: ready }); await hud(p); await sleep(400); const n = device.replace(/\W/g, ""); await p.screenshot({ path: `${shots}/7-${n}.png` }); expect(await overflow(p)).toEqual([]); await settings(p); await sleep(300); await p.screenshot({ path: `${shots}/8-${n}-settings.png` }); expect(await overflow(p)).toEqual([]); expect(await p.locator(".settings").innerText()).not.toMatch(/Windows, in|project folder|this computer/); await c.close(); });
 });
 
 describe("while a new version is being put online", () => {

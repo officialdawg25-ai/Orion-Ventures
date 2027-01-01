@@ -5,7 +5,7 @@ import type { KeyName } from "../core/ipc";
 import type { Settings as S } from "../core/settings";
 import { save, voice } from "./app-core";
 import { here, phone } from "./device";
-import { Account } from "./desk";
+import { Account } from "./account";
 import { get, set, useStore } from "./store";
 
 const J = window.jarvis, web = phone?.kind === "web";

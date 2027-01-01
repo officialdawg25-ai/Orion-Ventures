@@ -3,12 +3,14 @@ import { ALL, business, names } from "./businesses";
 import { median, type Facts } from "./facts";
 import { Unavailable, why } from "./net";
 import type { Metric, Orion } from "./orion";
-import type { Ask, Body, Mark, Measure, Node, Row, Section, Source, Topic } from "./types";
+import { evidence } from "./evidence";
+import { isRoom } from "./places";
+import type { Ask, Body, MapItem, Mark, Measure, Node, Row, Section, Source, Topic } from "./types";
 
 export type Step = { id: string; title: string; topic: Topic; run: () => Promise<Section> };
 export type Cx = { f: Facts; o: Orion; now: () => number };
 type Part = Partial<Section> & Pick<Section, "bodies" | "sources" | "say">;
-const TITLE: Record<Topic, string> = { overview: "Overview", performance: "Performance", infrastructure: "Infrastructure", database: "Database", deployment: "Latest deployment", activity: "Development activity", architecture: "Architecture", errors: "Errors", agents: "AI agents", tasks: "Pending work", finance: "Revenue", users: "User activity", costs: "Spending", timeline: "Timeline", workflows: "Automated workflows" };
+const TITLE: Record<Topic, string> = { overview: "Overview", performance: "Performance", infrastructure: "Infrastructure", database: "Database", deployment: "Latest deployment", activity: "Development activity", architecture: "Architecture", errors: "Errors", agents: "AI agents", tasks: "Pending work", finance: "Revenue", users: "User activity", costs: "Spending", timeline: "Timeline", workflows: "Automated workflows", portfolio: "Portfolio", operations: "Operations", research: "Research", executive: "Executive workspace", engineering: "Engineering workspace", financial: "Financial workspace", communication: "Communication workspace" };
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 export function ago(t: number, now: number) { const m = Math.max(0, Math.round((now - t) / 60000)); if (m < 1) return "just now"; if (m < 60) return `${count(m, "minute")} ago`; const h = Math.round(m / 60); if (h < 36) return `${count(h, "hour")} ago`; return `${count(Math.round(h / 24), "day")} ago`; }
@@ -162,12 +164,38 @@ export function plan(ask: Ask, cx: Cx): Step[] {
     return { bodies: [{ k: "status", rows }], sources: uniq(l.flatMap((x) => [x.s.v?.source, x.bu.v?.source])), measures: [{ label: "response time", unit: "milliseconds", better: "low", topic: "overview", values: Object.fromEntries(l.filter((x) => x.s.v).map((x) => [x.c, x.s.v!.value.median])) }], say: `${up} of ${rows.length} companies' sites are answering.${down.length ? ` ${list(down.map((r) => r.label))} didn't.` : ""}${warn.length ? ` ${list(warn.map((x) => business(x.c).name))} ${warn.length > 1 ? "have" : "has"} failing checks.` : ""}`, explain: "For each company, I asked its public site whether it answers and read its newest automated checks. Tap a company to open it." };
   }, "The companies");
 
+  /** The group as a picture: every company with what connects it to the others. Nothing in it is merged; each company is read from its own sources. */
+  const map = () => step("map", "portfolio", async () => {
+    const l = await Promise.all(bs.map(async (c) => { const [s, bu, d] = await Promise.all([attempt(f.site(c, tries(bs))), attempt(f.builds(c)), attempt(f.deploy(c))]); return { c, s, bu, d }; }));
+    const item = (x: (typeof l)[number]): MapItem => { const b = business(x.c), s = siteRow(x.s.v?.value ?? null, x.s.no), fl = x.bu.v?.value.latest.filter((r) => r.ok === false).length ?? 0; return { business: x.c, label: b.name, about: b.about, state: s.state === "bad" ? "bad" : fl ? "warn" : s.state, value: s.value, detail: [x.d.v ? `published ${ago(x.d.v.value.at, now())}` : "", x.bu.v ? (fl ? `${count(fl, "check")} failing` : "checks passing") : /private/.test(x.bu.no) ? "code is private" : "checks can't be read now"].filter(Boolean).map((t, i) => (i ? t : cap(t))).join(", "), services: ["GitHub", ...(b.site ? ["Cloudflare"] : []), ...(b.db ? ["Supabase"] : [])] }; };
+    const items = l.map(item), centre = items.find((i) => i.business === "orion")!, rest = items.filter((i) => i !== centre), bad = items.filter((i) => i.state === "bad"), warn = items.filter((i) => i.state === "warn"), up = items.filter((i) => /Answers/.test(i.value)).length;
+    return { bodies: [{ k: "map", centre, items: rest }], sources: uniq(l.flatMap((x) => [x.s.v?.source, x.bu.v?.source, x.d.v?.source])), attention: bad.map((i) => `${i.label}: ${low(i.value)}`),
+      say: `${up} of ${items.length} companies' sites are answering.${bad.length ? ` ${list(bad.map((i) => i.label))} ${bad.length > 1 ? "need" : "needs"} you first.` : ""}${warn.length ? ` ${list(warn.map((i) => i.label))} ${warn.length > 1 ? "have" : "has"} something to look at.` : ""} Tap a company to open it.`, explain: "Orion is in the middle because it owns the others. The line to each company is solid when its site answers, and broken when it doesn't or when there is no site. Each company keeps its own database. I only put their answers side by side." };
+  }, "The group");
+  const releases = () => step("releases", "deployment", async () => {
+    const l = await Promise.all(bs.map(async (c) => ({ c, d: await attempt(f.deploy(c)) }))), ok = l.filter((x) => x.d.v).sort((a, b) => b.d.v!.value.at - a.d.v!.value.at), not = l.filter((x) => !x.d.v); if (!ok.length) throw new Unavailable(l[0].d.no);
+    const bad = ok.filter((x) => x.d.v!.value.ok === false), first = ok[0].d.v!.value;
+    return { bodies: [{ k: "events", items: ok.map((x) => { const v = x.d.v!.value; return { at: v.at, title: `${business(x.c).name}: ${v.ok === null ? "being published" : v.ok ? "published" : "publishing failed"}`, detail: `Change ${v.sha}`, state: (v.ok === null ? "warn" : v.ok ? "good" : "bad") as Mark, url: v.url }; }) }, ...(not.length ? [{ k: "note" as const, text: `Not shown. ${hidden(not.map((x) => ({ name: business(x.c).name, no: x.d.no })))}` }] : [])], sources: uniq(ok.map((x) => x.d.v!.source)), attention: bad.map((x) => `${business(x.c).name}'s last publish failed`),
+      say: `${business(ok[0].c).name} was published last, ${ago(first.at, now())}.${bad.length ? ` The last publish of ${list(bad.map((x) => business(x.c).name))} failed.` : ok.length > 1 ? " Every latest publish I can see worked." : ""}`, explain: "This is the newest publish of each company, as Cloudflare reported it to GitHub. Older ones are not listed." };
+  }, "Recent deployments");
+  const channels = () => step("channels", "communication", async () => ({ bodies: [{ k: "note", text: "Email, calendars and messaging are not connected to JARVIS, so nothing from them is shown here and he can't send anything." }], sources: [none], say: "Email and messaging aren't connected, so I can't show or send those.", explain: "JARVIS has no access to an inbox, a calendar or a messaging service. Connecting one needs your sign-in with that service and a place on the server to keep it." }), "Messages from outside");
+  const proof = () => step("evidence", "research", () => evidence(bs, f, o, now), "What the sources say");
+
   // ---- which of them, and in what order ---------------------------------------------------------------------------
   if (ask.topic === "agents") return [agents()]; if (ask.topic === "tasks") return [tasks()];
+  const wide = bs.length > 3, happened = one ? timeline(one) : lines();
+  switch (ask.topic) {
+    case "portfolio": return [map(), lines(), next(bs)]; case "research": return [proof(), happened];
+    case "operations": return one ? [next([one]), errors(one), deployment(one), workflows(one)] : [next(bs), releases(), tasks()];
+    case "executive": return one ? [next([one]), infra(one), figures(one, "figures", "users", "Company figures", () => true, "company figures"), activity(one)] : [wide ? portfolio() : matrix(), next(bs), tasks(), compareFigures("finance", isMoney, "revenue")];
+    case "engineering": return one ? [deployment(one), errors(one), activity(one), architecture(one), database(one)] : [releases(), next(bs), lines(), ...(wide ? [] : [matrix()])];
+    case "financial": return one ? [figures(one, "revenue", "finance", "Revenue", isMoney, "revenue"), costs()] : [compareFigures("finance", isMoney, "revenue"), costs()];
+    case "communication": return [tasks(), agents(), channels()];
+  }
   if (!one) {
     const all = bs.length === ALL.length;
     switch (ask.topic) {
-      case "performance": return [speeds()]; case "activity": case "timeline": return [lines()]; case "infrastructure": case "database": case "deployment": case "workflows": return [matrix(), speeds()];
+      case "performance": return [speeds()]; case "activity": case "timeline": return [lines()]; case "deployment": return [releases(), matrix()]; case "infrastructure": case "database": case "workflows": return [matrix(), speeds()];
       case "errors": return [next(bs)]; case "finance": return [compareFigures("finance", isMoney, "revenue")]; case "users": return [compareFigures("users", isUsers, "user figures")]; case "costs": return [costs()];
       case "architecture": return bs.slice(0, 3).map((c) => ({ ...architecture(c), id: `architecture-${c}`, title: `${business(c).name} architecture` }));
       default: return all || bs.length > 3 ? [portfolio(), lines(), next(bs)] : [matrix(), speeds(), lines(), next(bs)];
@@ -182,7 +210,7 @@ export function plan(ask: Ask, cx: Cx): Step[] {
   }
 }
 export function title(ask: Ask): string {
-  if (ask.topic === "agents" || ask.topic === "tasks") return TITLE[ask.topic]; const n = ask.businesses.length, who = n === ALL.length ? "All companies" : n > 3 ? `${n} companies` : names(ask.businesses);
+  const n = ask.businesses.length; if (ask.topic === "agents" || ask.topic === "tasks" || ask.topic === "portfolio" || ask.topic === "communication" || (n === ALL.length && (isRoom(ask.topic) || ask.topic === "operations"))) return TITLE[ask.topic]; const who = n === ALL.length ? "All companies" : n > 3 ? `${n} companies` : names(ask.businesses);
   return ask.versus ? `${who}: compared with before` : ask.topic === "overview" ? (n > 1 && n <= 3 ? `${who} compared` : who) : `${who}: ${low(TITLE[ask.topic])}`;
 }
 /** Which company does better, in words, for every number both have. */

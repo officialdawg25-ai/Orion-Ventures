@@ -9,7 +9,7 @@ export type Parsed =
   | { kind: "greeting" } | { kind: "stop" } | { kind: "unknown"; text: string };
 export type UiCommand =
   | { type: "holo"; open: boolean } | { type: "desk" } | { type: "hide" } | { type: "show" } | { type: "camera"; on: boolean } | { type: "mic"; on: boolean }
-  | { type: "panel"; name: string; open: boolean } | { type: "clear" } | { type: "desktop_pointer"; on: boolean } | { type: "calibrate" };
+  | { type: "panel"; name: string; open: boolean } | /** A place from the menu that is not a presentation. */ { type: "place"; name: "intelligence" | "workspaces" | "memory" } | { type: "clear" } | { type: "desktop_pointer"; on: boolean } | { type: "calibrate" };
 
 const NUM: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, half: 50, full: 100, maximum: 100, max: 100, minimum: 0 };
 export function numberIn(s: string): number | null {
@@ -42,7 +42,7 @@ type Rule = [RegExp, (m: RegExpMatchArray, s: string) => Intent | Parsed | null]
 const T = (tool: string, args: Record<string, unknown> = {}): Intent => ({ tool, args });
 const UI = (command: UiCommand): Parsed => ({ kind: "ui", command });
 const app = (s: string) => s.replace(/^(?:the|my|a|an)\s+/, "").replace(/\s+(?:app|application|program|window|browser)$/, (x) => (/^browser$/.test(s.trim()) ? x : "")).trim();
-const PANELS = "system|performance|apps|applications|launcher|activity|history|audit|voice|conversation|chat|files|projects|settings|tracking|camera|clock|windows|media|processes|controls";
+const PANELS = "system|performance|apps|applications|launcher|activity|history|audit|voice|conversation|chat|files|projects|settings|tracking|camera|clock|windows|media|processes|controls|memory";
 
 const RULES: Rule[] = [
   [/^(?:activate|open|start|launch|show|bring up|enter)(?: the| my)? holo ?desk$/, () => UI({ type: "holo", open: true })],
@@ -55,6 +55,9 @@ const RULES: Rule[] = [
   [/^(?:start|enable|turn on|take|give me)(?: the| my)? (?:hand|gesture|desktop|mouse|pointer|cursor)(?: (?:control|mode|pointer|tracking))?(?: of the desktop)?$|^control (?:the|my) (?:desktop|computer|screen|mouse)$/, () => UI({ type: "desktop_pointer", on: true })],
   [/^(?:stop|disable|turn off|release)(?: the| my)? (?:hand|gesture|desktop|mouse|pointer|cursor)(?: (?:control|mode|pointer|tracking))?$/, () => UI({ type: "desktop_pointer", on: false })],
   [/^(?:calibrate|recalibrate)(?: .*)?$/, () => UI({ type: "calibrate" })],
+  [/^(?:go|take me|return|get)(?: back)? (?:home|to (?:the )?(?:home|main)(?: screen| page)?|to (?:the )?intelligence(?: interface| core| screen)?)$|^(?:open|show|go to)(?: me)?(?: the)? (?:intelligence(?: interface| core| screen)?|core|home screen)$/, () => UI({ type: "place", name: "intelligence" })],
+  [/^(?:open|show|go to|list|change|switch)(?: me)?(?: (?:the|my|all))* workspaces$|^(?:which|what) workspaces (?:are there|do (?:i|you|we) have)$/, () => UI({ type: "place", name: "workspaces" })],
+  [/^(?:open|show|go to)(?: me)?(?: (?:the|your))? memory$|^what (?:do|have) you (?:remember|remembered|know about me|saved)(?: about (?:me|us))?$/, () => UI({ type: "place", name: "memory" })],
   [/^(?:clear|close all|clear all)(?: the)?(?: (?:desk|panels?|screen|everything))?$/, () => UI({ type: "clear" })],
 
   // volume

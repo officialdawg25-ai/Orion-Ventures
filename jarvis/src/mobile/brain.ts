@@ -39,7 +39,7 @@ export function createBridge(p: Parts): Bridge {
     const id = ++seq, t = setTimeout(() => { waits.delete(id); r("The interface didn't respond."); }, 15000); waits.set(id, (s) => { clearTimeout(t); waits.delete(id); r(s); }); push({ ch: "ui", v: { id, command } });
   });
   let ai: Ai | null = null, assistant: Assistant;
-  const desk = createDesk({ net: p.net, readings: kept("jarvis.readings"), memory: kept("jarvis.desk"), vault: p.vault, save: p.save, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), ui }), tools = [...buildPhoneTools(p.device), ...desk.tools];
+  const desk = createDesk({ net: p.net, readings: kept("jarvis.readings"), memory: kept("jarvis.desk"), vault: p.vault, save: p.save, settings: () => settings, assistant: () => assistant, emit: (v) => push({ ch: "desk", v }), trace: (v) => push({ ch: "trace", v }), ui }), tools = [...buildPhoneTools(p.device), ...desk.tools];
   const engine: ActionEngine = new ActionEngine(tools, { audit: (e) => void audit.write(e), onChange: (e) => { push({ ch: "exec", v: e }); assistant?.onExecution(e); } });
   const speech = p.speech((e) => {
     if (e.t === "loading") state({ ready: false, listening: false, vad: false }); else if (e.t === "ready") state({ ready: true, error: null, loadMs: e.ms }); else if (e.t === "error") state({ error: e.message }); else if (e.t === "vad") state({ vad: e.active }); else if (e.t === "listening") state({ listening: e.on });
@@ -47,7 +47,7 @@ export function createBridge(p: Parts): Bridge {
   }, settings.voice);
   assistant = new Assistant({
     engine, get ai() { return ai; }, knowsApp: async (n) => !p.device.native || !!best(n, await p.device.native.apps(), (a) => a.name, 0.72), aiEnabled: () => settings.ai.enabled, honorific: () => settings.voice.honorific, say: (text, id) => push({ ch: "say", v: { id, text } }), hush: () => push({ ch: "hush", v: null }), ui, activate: () => {},
-    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech.listen(ms), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech.reset(), desk: desk.presenter, voiceActive: () => sp.vad, phone: { unavailable: unavailable(tools, p.device.kind) },
+    onPhase: (v) => push({ ch: "phase", v }), onTurn: (v) => push({ ch: "turn", v }), listenFor: (ms) => speech.listen(ms), followUpMs: () => listenMs(settings.voice), open: () => settings.voice.mode === "open", rest: () => speech.reset(), desk: desk.presenter, trace: desk.trace, voiceActive: () => sp.vad, phone: { unavailable: unavailable(tools, p.device.kind) },
   });
   const stats = () => p.device.stats().then((v) => push({ ch: "stats", v }), () => {});
   // Out of sight means off: a phone in a pocket neither watches, listens nor acts.
