@@ -5,7 +5,7 @@ on: { push: { branches: ["claude/modest-noether-p7x6sk"], paths: [".github/workf
 defaults: { run: { working-directory: jarvis } }
 jobs:
   build:
-    strategy: { matrix: { kind: [plain, live] } }
+    strategy: { matrix: { kind: [same, live, nonative, nocore, plain] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -23,11 +23,17 @@ jobs:
       - uses: actions/cache@v4
         with: { path: jarvis/.cache/models, key: "android-models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
       - run: npm ci --ignore-scripts
+      - if: matrix.kind == 'nocore'
+        run: sed -i 's/^  const gl = canvas.getContext("webgl2".*$/  if (canvas) return null;\n&/' src/renderer/core3d.ts && git diff --stat
+      - if: matrix.kind == 'nonative'
+        run: sed -i -e '/override fun onWindowFocusChanged/d' -e '/drawn.start(); window.addOnFrame/d' -e '/window.removeOnFrameMetrics/d' android/app/src/main/kotlin/ventures/orion/jarvis/MainActivity.kt && git diff --stat
       - run: npm run android:assets
       - if: matrix.kind == 'plain'
         run: |
-          f=$(find android -path '*web/web/index.html' | head -1); echo "$f"; rm -rf "$(dirname "$f")"/*
-          echo '<!doctype html><meta name=viewport content="width=device-width"><body style="background:#06110d;color:#9fd;font:20px sans-serif"><p id=t>0</p><p><button onclick="t.textContent=Date.now()">One</button> <button>Two</button></p><input><script>JarvisNative.call(1,"speechStart",JSON.stringify({wake:0.5}));setInterval(()=>t.textContent=new Date().toLocaleTimeString(),1000)</script>' > "$f"
+          d=$(dirname "$(find android/build -path '*web/web/index.html' | head -1)"); echo "$d"; rm -rf "$d"/*
+          echo '<!doctype html><meta name=viewport content="width=device-width"><link rel=stylesheet href="p.css"><p id=t>0</p><p><button>One</button> <button>Two</button></p><input><script src="p.js"></script>' > "$d/index.html"
+          echo 'body{background:#06110d;color:#9fd;font:20px sans-serif}' > "$d/p.css"
+          echo 'window.__jarvis={};JarvisNative.call(1,"speechStart",JSON.stringify({wake:0.5}));setInterval(()=>{document.getElementById("t").textContent=new Date().toLocaleTimeString()},1000)' > "$d/p.js"
       - name: Signing key
         run: |
           f="$RUNNER_TEMP/jarvis.keystore"
@@ -47,7 +53,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { kind: [plain, live], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], kind: [same, live, nonative, nocore, plain] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
