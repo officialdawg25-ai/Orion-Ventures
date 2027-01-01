@@ -1,5 +1,5 @@
 // The parts behind the intelligence interface: what is being read, the course of a request, the state that follows from both, the places, and the evidence.
-import { pacer } from "../../src/renderer/core3d";
+import { more, pacer } from "../../src/renderer/core3d";
 import { describe, expect, it } from "vitest";
 import { ALL } from "../../src/core/desk/businesses";
 import { Facts } from "../../src/core/desk/facts";
@@ -89,5 +89,6 @@ describe("the core never draws more than the device can", () => {
   const device = (ms: (t: number) => number, until: number) => { const p = pacer(), ends: number[] = []; let free = 0, busy = 0, most = 0, drawn = 0; for (let t = 0; t < until; t += 16.7) { while (ends.length && p.settle(t, ends[0] <= t, true)) ends.shift(); if (p.may(t)) { const a = Math.max(t, free); free = a + ms(t); busy += ms(t); ends.push(free); p.sent(t); drawn++; } most = Math.max(most, ends.length); } return { fps: (drawn * 1000) / until, share: busy / until, most }; };
   it("runs at full speed on a device that keeps up", () => { expect(device(() => 5, 5000).fps).toBeGreaterThan(50); });
   it("lets go when drawing is slow: one picture at a time, and less than half of the time", () => { for (const ms of [90, 200, 300]) { const r = device(() => ms, 20000); expect(r.most).toBe(1); expect(r.share, `${ms} ms`).toBeLessThan(0.5); expect(r.fps).toBeGreaterThan(1); } });
+  it("adds detail only on a device with time to spare", () => { expect(more(30, 20, false)).toBe(true); expect(more(30, 20, true)).toBe(false); expect(more(18, 20, false)).toBe(false); expect(more(30, 90, false)).toBe(false); });
   it("speeds up again when the device is free again", () => { const p = device((t) => (t < 5000 ? 250 : 5), 15000); expect(p.fps).toBeGreaterThan(30); });
 });
