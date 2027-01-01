@@ -60,7 +60,7 @@ function look() {
   if (rested.cameraOff && camera.stream) { stopCamera(); caption(rested.cameraOff === "hot" ? "The phone is getting hot, so I switched the camera off." : "Nobody used the camera for a while, so I switched it off."); }
   if (rested.maxFps !== old.maxFps) pace(); if (rested.awake !== old.awake) sync();
 }
-if (phone) { addEventListener("jarvis-covered", (e) => { live.covered = (e as CustomEvent<boolean>).detail; document.body.classList.toggle("covered", live.covered); if (!live.covered) dispatchEvent(new Event("jarvis-wake")); }); setInterval(look, 2000); for (const e of ["pointerdown", "keydown"]) addEventListener(e, used, true); }
+if (phone) { addEventListener("jarvis-strained", (e) => { live.strained = (e as CustomEvent<boolean>).detail; }); addEventListener("jarvis-covered", (e) => { live.covered = (e as CustomEvent<boolean>).detail; document.body.classList.toggle("covered", live.covered); if (!live.covered) dispatchEvent(new Event("jarvis-wake")); }); setInterval(look, 2000); for (const e of ["pointerdown", "keydown"]) addEventListener(e, used, true); }
 
 export async function save(p: Partial<Settings>) {
   const old = get().settings!, next = await J.saveSettings(p); set({ settings: next });

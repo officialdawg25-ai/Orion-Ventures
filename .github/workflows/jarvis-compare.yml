@@ -1,5 +1,6 @@
 # Temporary: many fresh starts on a phone that is short of processor time.
 name: JARVIS compare
+permissions: { contents: read, actions: read }
 on: { push: { branches: ["claude/modest-noether-p7x6sk"], paths: [".github/workflows/jarvis-compare.yml"] } }
 defaults: { run: { working-directory: jarvis } }
 jobs:
@@ -40,10 +41,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
+    strategy: { fail-fast: false, matrix: { from: [new], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], include: [{ from: old, n: 1 }, { from: old, n: 2 }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: emulator-release, path: "${{ runner.temp }}/apk" }
+        with: { name: emulator-release, path: "${{ runner.temp }}/apk", run-id: "${{ matrix.from == 'old' && '53188783875' || github.run_id }}", github-token: "${{ github.token }}" }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bash scripts/android-stress-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" 2 11

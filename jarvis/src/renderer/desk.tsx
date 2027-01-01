@@ -29,7 +29,10 @@ function Presence({ size }: { size: number }) {
       for (let i = 0; i < n; i++) { const mid = 1 - Math.abs(i - 3) / 4.5, to = b === "speaking" ? 0.16 + beat * mid * (0.55 + 0.45 * Math.sin(live.word * 0.013 + i * 2.1)) : 0.1 + Math.min(1, live.micLevel() * 1.4) * mid; h[i] += (to - h[i]) * 0.45; const y = Math.max(3, h[i] * H * 0.62); g.fillRect(W * 0.24 + (i * W * 0.52) / n, (H - y) / 2, (W * 0.52) / n - 3, y); } };
     draw(); const t = setInterval(draw, 50); return () => clearInterval(t);
   }, [b, wave]);
-  return <div className={`presence ${b}`} style={{ width: size, height: size }} aria-hidden><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" className="ringline" /><circle cx="24" cy="24" r="21" className="turn" pathLength={100} />{!wave && <circle cx="24" cy="24" r="8" className="seed" />}</svg>{wave && <canvas ref={ref} />}</div>;
+  // On a phone an endless CSS animation makes Android draw the whole screen again sixty times a second. Here the mark turns in eight steps a second instead.
+  const ring = useRef<SVGCircleElement>(null), turning = phone && (b === "thinking" || b === "executing");
+  useEffect(() => { const e = ring.current; if (!turning || !e || matchMedia("(prefers-reduced-motion: reduce)").matches) return; let a = 0; const t = setInterval(() => { if (!live.covered && !live.strained && !document.hidden) e.style.transform = `rotate(${(a = (a + 30) % 360)}deg)`; }, 125); return () => { clearInterval(t); e.style.transform = ""; }; }, [turning]);
+  return <div className={`presence ${b}`} style={{ width: size, height: size }} aria-hidden><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" className="ringline" /><circle ref={ring} cx="24" cy="24" r="21" className="turn" pathLength={100} />{!wave && <circle cx="24" cy="24" r="8" className="seed" />}</svg>{wave && <canvas ref={ref} />}</div>;
 }
 
 // ---- windows ---------------------------------------------------------------------------------------------------------------------------
