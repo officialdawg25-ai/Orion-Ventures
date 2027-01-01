@@ -3,7 +3,7 @@
 # If it does, says who stopped, why, and where its main thread was. $1: folder for results, then the orders (any numbers).
 set -euo pipefail
 out=$1; shift; app=${STRESS_APP:-ventures.orion.jarvis}; bad=0
-why() { echo "STRESS order $1 stopped. Cause:"; grep -nE "NOT RESPONDING|CRASH|^ANR in|^// (Short|Long) Msg|Reason:|^Load:|Events injected" "$2" | head -20; adb logcat -d | grep -E "ANR in|Reason:|Input dispatching|FATAL|Fatal signal|am_anr|Slow (operation|dispatch)|lowmemorykiller|onTrimMemory" | tail -25; adb logcat -d -s Jarvis | tail -8; echo "STRESS windows:"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mFocusedWindow|imeLayeringTarget" | head -6; adb logcat -b events -d | grep -E "wm_(pause|resume|stop|start|restart|on_|set_resumed|relaunch|task_to|finish)|input_focus" | tail -40
+why() { echo "STRESS order $1 stopped. Cause:"; adb exec-out screencap -p > "$out/stopped-$1.png" || true; grep -nE "NOT RESPONDING|CRASH|^ANR in|^// (Short|Long) Msg|Reason:|^Load:|Events injected" "$2" | head -20; adb logcat -d | grep -E "ANR in|Reason:|Input dispatching|FATAL|Fatal signal|am_anr|Slow (operation|dispatch)|lowmemorykiller|onTrimMemory" | tail -25; adb logcat -d -s Jarvis | tail -8; echo "STRESS windows:"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mFocusedWindow|imeLayeringTarget" | head -6; adb logcat -b events -d | grep -E "wm_(pause|resume|stop|start|restart|on_|set_resumed|relaunch|task_to|finish)|input_focus" | tail -40
   grep -nE "% .*(jarvis|deskclock|webview|system_server|systemui|surfaceflinger|TOTAL)" "$2" | head -24; f=$(adb shell "ls -t /data/anr 2>/dev/null" | tr -d "\r" | head -1); [ -z "$f" ] || { echo "STRESS main threads from $f:"; adb shell "cat /data/anr/$f" | tr -d "\r" | awk '/^----- pid|^Cmd line/{print} /^"(main|CrRendererMain|RenderThread|[^"]*(InProcGp|Gpu|Viz)[^"]*)"/{p=1;n=0} p{print; if(++n>34||/^$/)p=0}' | head -260; }; }
 # Android has faults of its own on a test phone: its home screen crashes, or it leaves an app hidden after two quick changes between apps. Its own clock stops in the
 # same way with the same touches. Those are named and the order is repeated. An app that waits for nothing ("nativePollOnce") is not frozen. Anything else counts.
@@ -16,7 +16,7 @@ ours() {
 }
 for seed in "$@"; do
   for try in 1 2 3 4; do
-    t="$out/monkey-$seed-$try.txt"; adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s "$seed" -v 4000 > "$t" 2>&1 || true
+    t="$out/monkey-$seed-$try.txt"; adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s "$seed" -v -v 4000 > "$t" 2>&1 || true
     if grep -q "Events injected: 4000" "$t" && ! ours "$t"; then echo "CARE 4000 random touches and keys, order $seed: no crash, no freeze"; break; fi
     why "$seed" "$t" || true
     if ours "$t"; then echo "FAULT order $seed: the app itself stopped"; bad=1; else echo "CARE order $seed, try $try: a fault of Android, not of the app. Once more."; [ $try != 4 ] || { echo "FAULT order $seed: never finished"; bad=1; }; fi
