@@ -25,3 +25,4 @@
 }
 @media (max-width: 385px) { .phone .holo > .bar { gap: 0; } .phone .holo > .bar .sensors { gap: 0; } .phone .holo > .bar .sensor { padding-inline: 4px; gap: 6px; font-size: 13px; } }
 @media (max-height: 520px) and (min-width: 560px) { .phone .holo-dock { grid-template-columns: minmax(0, 1fr); } .phone .caption { flex-wrap: wrap; } .phone .caption > div:nth-child(2) { flex: 1 1 120px; } }
+@media (max-width: 385px) { .phone .caption { gap: 8px; } .phone .caption p { overflow-wrap: break-word; } .phone .caption .saying { font-size: 16px; } .phone .stopbtn { font-size: 0; gap: 0; min-width: 48px; justify-content: center; } }

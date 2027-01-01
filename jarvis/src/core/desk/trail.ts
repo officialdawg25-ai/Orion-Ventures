@@ -20,7 +20,7 @@ export function onTrace(t: Trail, e: Trace): Trail {
 export function onDesk(t: Trail, e: DeskEvent, desk: Desk, now: number): Trail {
   if (e.t !== "view" && e.t !== "section" && e.t !== "done") return t; const v = desk.views.find((x) => x.id === (e.t === "view" ? e.view.id : e.view)); if (!v) return t;
   const ready = v.sections.filter((s) => s.state === "ready"), none = ready.filter((s) => s.section?.sources.every((q) => q.state === "unavailable")), all = v.sections.length, over = e.t === "done" || ready.length === all, several = v.ask.businesses.length > 1 && v.ask.compare && v.ask.businesses.length < 4;
-  const t2 = put(t, { key: "build", label: over ? (several ? "Compared" : "Pictures ready") : several ? `Comparing ${v.ask.businesses.map((b) => business(b).name).join(" and ")}` : "Preparing pictures", state: over ? (none.length === all ? "failed" : "done") : "running", from: now, ...(over ? { to: now } : {}), detail: `${ready.length - none.length} of ${all}${none.length ? `, ${none.length} without a source` : ""}` });
+  const t2 = put(t, { key: "build", label: over ? (none.length === all ? "Nothing to show" : several ? "Compared" : "Pictures ready") : several ? `Comparing ${v.ask.businesses.map((b) => business(b).name).join(" and ")}` : "Preparing pictures", state: over ? (none.length === all ? "failed" : "done") : "running", from: now, ...(over ? { to: now } : {}), detail: `${ready.length - none.length} of ${all}${none.length ? `, ${none.length} without a source` : ""}` });
   return none.length && over ? { ...t2, why: none[0].section!.say } : t2;
 }
 export function onExec(t: Trail, e: Execution, now: number): Trail {
