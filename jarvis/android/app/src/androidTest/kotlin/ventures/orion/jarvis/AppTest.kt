@@ -138,8 +138,10 @@ class AppTest {
     }
     /** While the notifications lie over the app, it draws nothing underneath them. */
     @Test fun h4_restsWhileItIsCovered() {
-        fun covered() = js("document.body.classList.contains('covered')"); until("the app in front") { covered() == "false" }
-        sh("cmd statusbar expand-notifications"); try { until("the page to know it is covered") { covered() == "true" } } finally { sh("cmd statusbar collapse") }; until("the page to know it is in view again") { covered() == "false" }
+        val look = "document.body.classList.contains('covered')"
+        until("the app in front") { js(look) == "false" }
+        sh("cmd statusbar expand-notifications"); try { until("the page to know it is covered") { js(look) == "true" } } finally { sh("cmd statusbar collapse") }
+        until("the page to know it is in view again") { js(look) == "false" }
     }
     /** Where something on the page is, in the screen's own pixels, for a real finger. */
     private fun spot(sel: String, fx: Double = 0.5, fy: Double = 0.5): Pair<Int, Int> {
