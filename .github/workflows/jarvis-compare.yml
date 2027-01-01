@@ -5,7 +5,7 @@ on: { push: { branches: ["claude/modest-noether-p7x6sk"], paths: [".github/workf
 defaults: { run: { working-directory: jarvis } }
 jobs:
   build:
-    strategy: { matrix: { kind: [same, camcpu, noframes, nocam] } }
+    strategy: { matrix: { kind: [same, live] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -23,13 +23,6 @@ jobs:
       - uses: actions/cache@v4
         with: { path: jarvis/.cache/models, key: "android-models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
       - run: npm ci --ignore-scripts
-      - run: |
-          sed -i 's/else if (m.t === "ready") set({ camera: "on" });/else if (m.t === "ready") { console.info("VISION ready " + m.delegate + " " + m.ms); set({ camera: "on" }); }/' src/renderer/app-core.ts
-          case "${{ matrix.kind }}" in
-            camcpu) sed -i 's/realGpu() ? \["GPU", "CPU"\] : \["CPU"\]/["CPU"]/' src/renderer/sensors/vision.worker.ts ;;
-            noframes) sed -i 's/^    next(() => void take());$//' src/renderer/sensors/camera.ts ;;
-            nocam) sed -i 's/^    this.stop(); clearTimeout(this.idle); const id = ++this.seq;$/    throw new Error("off");/' src/renderer/sensors/camera.ts ;;
-          esac; git diff | cat
       - run: npm run android:assets
       - if: matrix.kind == 'plain'
         run: |
@@ -56,11 +49,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], kind: [same, camcpu, noframes, nocam] } }
+    strategy: { fail-fast: false, matrix: { n: [201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240], kind: [same, live], include: [{ n: 116, kind: clock, r: 1 }, { n: 116, kind: clock, r: 2 }, { n: 116, kind: clock, r: 3 }, { n: 116, kind: clock, r: 4 }, { n: 116, kind: clock, r: 5 }, { n: 116, kind: clock, r: 6 }, { n: 116, kind: clock, r: 7 }, { n: 116, kind: clock, r: 8 }, { n: 116, kind: clock, r: 9 }, { n: 116, kind: clock, r: 10 }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: "apk-${{ matrix.kind }}", path: "${{ runner.temp }}/apk" }
+        with: { name: "apk-${{ matrix.kind == 'live' && 'live' || 'same' }}", path: "${{ runner.temp }}/apk" }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: bash scripts/android-stress-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" 2 116
-        env: { STRESS_WARM: wait }
+      - run: bash scripts/android-stress-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" 2 ${{ matrix.n }}
+        env: { STRESS_APP: "${{ matrix.kind == 'clock' && 'com.google.android.deskclock' || '' }}" }

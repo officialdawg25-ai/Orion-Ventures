@@ -10,6 +10,7 @@ adb logcat -c; adb shell am start -W -n $app/.MainActivity; timeout 180 bash -c 
 # How often the whole screen is drawn while somebody has just used it and nothing happens. Thirty a second is the core; more means that something else never stops.
 adb shell input tap 360 120; sleep 4; adb shell dumpsys gfxinfo $app reset > /dev/null; sleep 8; echo "CARE pictures in 8 seconds without load: $(adb shell dumpsys gfxinfo $app | tr -d '\r' | grep -m1 'Total frames' | grep -oE '[0-9]+')"
 [ -z "${STRESS_APP:-}" ] || { adb shell am force-stop $app; echo "The touches go to $STRESS_APP"; }
-case "${STRESS_WARM:-}" in use) adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s 900 3000 > /dev/null 2>&1 || true; adb shell am force-stop $app; adb shell am start -W -n $app/.MainActivity > /dev/null; sleep 15 ;; wait) sleep 180 ;; esac
+# A phone that has only just been switched on is busy with itself for minutes. Half of the freezes and more came from that, in every app. So it gets the time first.
+sleep 180
 busy=""; for i in $(seq 1 "$load"); do ( while :; do :; done ) & busy="$busy $!"; done; trap 'kill $busy 2>/dev/null || true' EXIT
 echo "Busy programs beside the phone: $load of $(nproc) cores"; bash "$(dirname "$0")/android-stress.sh" "$out" "$@"

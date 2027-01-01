@@ -1,11 +1,12 @@
 import type { Settings } from "../../core/settings";
 import { phone } from "../device";
+import { live } from "../store";
 import type { VisionIn, VisionOut } from "./vision.worker";
 
 type Proc = { new (o: { track: MediaStreamTrack; maxBufferSize?: number }): { readable: ReadableStream<VideoFrame> } };
 export class Camera {
   private video: HTMLVideoElement | null = null; private busy = false;
-  stream: MediaStream | null = null; private worker: Worker | null = null; private seq = 0; private idle = 0;
+  stream: MediaStream | null = null; private worker: Worker | null = null; private seq = 0; private idle = 0; private took = 0;
   constructor(private out: (m: VisionOut) => void, private ended: (why: string) => void) {}
   private send(m: VisionIn, t: Transferable[] = []) {
     if (!this.worker) { this.worker = new Worker(new URL("./vision.worker.ts", import.meta.url), { type: "module", name: "vision" }); this.worker.onmessage = (e) => { if (e.data.t === "next") this.busy = false; else if (this.stream) this.out(e.data); }; this.worker.onerror = (e) => { this.ended(e.message || "Hand tracking stopped"); }; }
@@ -27,7 +28,7 @@ export class Camera {
     this.send({ t: "start", stream: null, delegate: c.delegate, maxFps: c.maxFps, presence: c.presence }); await v.play();
     const next = (f: () => void) => ("requestVideoFrameCallback" in v ? void v.requestVideoFrameCallback(f) : void setTimeout(f, 33));
     const take = async () => {
-      if (id !== this.seq) return; next(() => void take()); if (this.busy || !v.videoWidth) return; this.busy = true;
+      if (id !== this.seq) return; next(() => void take()); if (this.busy || !v.videoWidth || (live.strained && performance.now() - this.took < 500)) return; this.busy = true; this.took = performance.now(); // two a second while Android itself is short of time
       const k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
       try { const b = await createImageBitmap(v, { resizeWidth: Math.round(v.videoWidth * k), resizeHeight: Math.round(v.videoHeight * k), resizeQuality: "low" }); if (id !== this.seq) { b.close(); return; } this.send({ t: "frame", b }, [b]); } catch { this.busy = false; }
     };
