@@ -59,6 +59,8 @@ export function pacer() {
     get cost() { return cost; },
     /** Looks at the oldest picture. True: it is finished (or given up after four seconds), and no longer counts. */
     settle(now: number, done: boolean, measured: boolean) { if (!out.length || (!done && now - out[0] < 4000)) return false; const c = Math.min(300, now - out.shift()!); if (measured) { cost += (c - cost) * (c < cost ? 0.5 : 0.35); free = now + (cost > 34 ? (cost - 34) * 1.5 : 0); } return true; },
+    /** How long the device is still left alone. */
+    wait: (now: number) => Math.max(0, free - now),
     may: (now: number) => out.length < (cost > 40 ? 1 : 2) && now >= free,
     sent: (now: number) => void out.push(now),
   };
@@ -81,7 +83,9 @@ export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (()
   const draw = (now: number) => {
     const i = read(), quiet = i.mode === "idle" || i.mode === "offline" || i.mode === "listening", rest = live.unused && quiet && i.level < 0.03 && ease.lv < 0.03;
     // On a phone nobody is using, the picture comes to a stop and is drawn once a second, so the processor can sleep in between.
-    speed += ((rest ? 0 : 1) - speed) * 0.08; if (rest && speed < 0.02) { speed = 0; n = 0; timer = window.setTimeout(() => { raf = requestAnimationFrame(draw); }, 1000); } else raf = requestAnimationFrame(draw);
+    speed += ((rest ? 0 : 1) - speed) * 0.08; if (rest && speed < 0.02) { speed = 0; n = 0; }
+    // Asking for a picture costs something too, even when none is drawn. So nothing is asked for while the core is out of sight, at rest, or leaving the device alone.
+    const nap = i.paused ? 250 : speed ? pace.wait(now) : 1000; if (nap > 20) timer = window.setTimeout(() => { timer = 0; raf = requestAnimationFrame(draw); }, nap); else raf = requestAnimationFrame(draw);
     // At rest thirty pictures a second look the same as sixty and cost half. While something happens it runs as fast as the screen does, on a device that can.
     const want = live.calm ? 95 : tier === 2 && !quiet ? 0 : 30; if (i.paused || gone) { n = 0; return; } while (fences.length && pace.settle(now, gl.getSyncParameter(fences[0], gl.SYNC_STATUS) === gl.SIGNALED, speed > 0)) gl.deleteSync(fences.shift()!); if (now - last < want || !pace.may(now)) return; const gap = now - last, dt = Math.min(0.1, gap / 1000) * speed; last = now;
     if (speed > 0.9) { if (!n) since = now; if (++n > 45) { const fps = ((n - 1) * 1000) / (now - since); live.core = { fps: Math.round(fps), tier, size: `${W} by ${H}` }; n = 0; slow = fps < (live.calm ? 7 : 22) ? slow + 1 : 0; if (slow > 1 && tier > 0) { slow = 0; tier--; live.core.tier = tier; size(); route(); } } }

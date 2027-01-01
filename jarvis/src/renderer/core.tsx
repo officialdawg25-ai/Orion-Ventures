@@ -4,7 +4,7 @@ import type { CoreInput } from "./core3d";
 import { get, live } from "./store";
 import { now, spot, useSignal } from "./now";
 
-export const coreInput = (): CoreInput => { const s = get(), n = now(s); return { mode: n.mode, level: live.micLevel(), word: live.word, links: n.links, progress: n.progress, paused: s.hidden || document.hidden || !!s.full }; };
+export const coreInput = (): CoreInput => { const s = get(), n = now(s); return { mode: n.mode, level: live.micLevel(), word: live.word, links: n.links, progress: n.progress, paused: live.covered || s.hidden || document.hidden || !!s.full }; };
 const SAID = { quiet: "", busy: "reading", ok: "answered", failed: "no answer" } as const;
 export function Core({ quiet }: { quiet?: boolean }) {
   const box = useRef<HTMLDivElement>(null), ref = useRef<HTMLCanvasElement>(null), [flat, setFlat] = useState(true), [life, again] = useState(0), s = useSignal();

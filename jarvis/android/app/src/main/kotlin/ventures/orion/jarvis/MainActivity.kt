@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
      */
     override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime(); if (asking == null && !isInMultiWindowMode) away(true) }
     override fun onResume() { super.onResume(); away(false) }
+    /** Something of Android's lies over the app, such as the notifications. Nothing is drawn underneath it. In split screen the app stays in view without the focus. */
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (::web.isInitialized) run("window.__jarvis&&window.__jarvis.covered(${!has && !isInMultiWindowMode})") }
     override fun onStop() { super.onStop(); speechWait.postDelayed(freeSpeech, 45_000); away(true); if (::web.isInitialized) web.onPause() }
     override fun onStart() { super.onStart(); speechWait.removeCallbacks(freeSpeech); if (freed) { freed = false; startSpeech(wake) }; if (::web.isInitialized) web.onResume() }
     /** Another app is in front. The speech models are given back, sooner when Android asks for memory, and loaded again on return. */

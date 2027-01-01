@@ -7,5 +7,6 @@ source "$(dirname "$0")/android-emulator.sh"
 adb shell settings put global hide_error_dialogs 1; adb shell wm size 720x1600; adb shell wm density 320; adb shell input keyevent 82
 adb install "$apk"; adb root > /dev/null; sleep 4; adb wait-for-device; adb shell pm grant $app android.permission.CAMERA; adb shell pm grant $app android.permission.RECORD_AUDIO
 adb logcat -c; adb shell am start -W -n $app/.MainActivity; timeout 180 bash -c 'until adb logcat -d -s Jarvis | grep -q "Speech is ready"; do sleep 2; done'
+[ -z "${STRESS_APP:-}" ] || { adb shell am force-stop $app; echo "The touches go to $STRESS_APP"; }
 busy=""; for i in $(seq 1 "$load"); do ( while :; do :; done ) & busy="$busy $!"; done; trap 'kill $busy 2>/dev/null || true' EXIT
 echo "Busy programs beside the phone: $load of $(nproc) cores"; bash "$(dirname "$0")/android-stress.sh" "$out" "$@"

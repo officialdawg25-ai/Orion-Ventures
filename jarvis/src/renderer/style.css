@@ -89,3 +89,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .hud .sensor, .holo .sensor { border-color: transparent; background: none; }
 .anchor.aside { right: calc(64% - 74px); } .anchor.aside .nodes { font-size: 12px; }
 .rail span { letter-spacing: -.25px; }
+.covered *, .covered *::before { animation-play-state: paused !important; }

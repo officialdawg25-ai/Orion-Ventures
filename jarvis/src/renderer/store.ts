@@ -108,4 +108,4 @@ export function deskEvent(e: DeskEvent) {
 }
 
 /** Pointers change up to 60 times a second, so they bypass React. */
-export const live: { pointers: PointerState[]; hands: import("../core/hand").RawHand[]; aspect: number; micLevel: () => number; /** When the voice began its latest word. */ word: number; /** The core as it was last measured. */ core?: { fps: number; tier: number; size: string }; latencyMs: number; at: number; calm: boolean; unused: boolean } = { calm: false, unused: false, pointers: [], hands: [], aspect: 16 / 9, micLevel: () => 0, word: 0, latencyMs: 0, at: 0 };
+export const live: { pointers: PointerState[]; hands: import("../core/hand").RawHand[]; aspect: number; micLevel: () => number; /** When the voice began its latest word. */ word: number; /** The core as it was last measured. */ core?: { fps: number; tier: number; size: string }; latencyMs: number; at: number; calm: boolean; unused: boolean; /** Something of the phone's own lies over the app. */ covered: boolean } = { covered: false, calm: false, unused: false, pointers: [], hands: [], aspect: 16 / 9, micLevel: () => 0, word: 0, latencyMs: 0, at: 0 };
