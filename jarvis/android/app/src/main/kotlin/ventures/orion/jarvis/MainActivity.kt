@@ -18,6 +18,7 @@ import android.util.Log
 import android.view.FrameMetrics
 import android.view.Gravity
 import android.view.View
+import android.view.ViewStructure
 import android.view.Window
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -98,7 +99,10 @@ class MainActivity : ComponentActivity() {
         speaker = Speaker(this, { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }) { event(JSONObject().put("t", "tts").put("id", it).put("on", true).put("word", true)) }
         vault = KeyVault(this); session = KeyVault(this, "orion")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
-        web = WebView(this).apply {
+        // Android's long screenshot calls into the app at a bad moment now and then, and that crashed it. The page scrolls inside itself, so nothing is lost.
+        if (Build.VERSION.SDK_INT >= 31) root.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE or View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
+        // An assistant app can ask for all text on the screen. That froze JARVIS for seconds, and figures of the companies are not for another app to read.
+        web = object : WebView(this) { override fun onProvideVirtualStructure(structure: ViewStructure?) {} }.apply {
             setBackgroundColor(getColor(R.color.background)); overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
                 javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false

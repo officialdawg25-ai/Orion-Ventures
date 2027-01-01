@@ -281,6 +281,22 @@ Middle of three runs in a phone-sized browser slowed to a quarter of the process
 
 The core used to need the three.js library (about 480 kB unpacked). It is now drawn by 9 kB of our own code. It has three levels of detail, measures its own frame rate, and drops a level when a device can't keep up. The System page shows the measured rate. Smoothness, warmth and battery use on a real phone are NOT measured.
 
+### Freezes and crashes on Android
+
+The test taps, types and switches apps thousands of times in a random order. It runs on a simulated Android 15 phone whose graphics chip is imitated by the processor.
+
+| Found | What was done |
+|---|---|
+| The core sent pictures faster than a slow phone could draw them, and taps waited behind them | It sends the next one only when the last is done |
+| The app kept drawing underneath the notifications | It rests while something lies over it |
+| A crash from Android's long screenshot, also in 0.5.1 | JARVIS no longer takes part in it |
+| A freeze when an assistant app asked for all text on the screen | JARVIS no longer hands that text out |
+| The app could ask for more than Android can draw | It measures how long Android needs, and asks for less, also from the camera |
+
+Version against version, 40 orders of touches each, with half of the processor taken away: 0.5.1 stopped in 3, 0.6.0 in 3. Two of these six were the crash above; it was fixed after this comparison. Android's own clock also stopped, on 2 of 9 phones.
+
+Three limits of these figures. A freeze of the kind where Android leaves an app hidden after two very quick changes between apps is not counted, because the clock does the same; the test only leaves it out when JARVIS was waiting for nothing. With half of the processor taken away, a rare freeze of a few seconds remains, in both versions. And all of it is a simulation: how a real phone behaves is NOT measured.
+
 ### Not done, and why
 
 | What | Status |
