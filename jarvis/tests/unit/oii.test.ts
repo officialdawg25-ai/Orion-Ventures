@@ -1,4 +1,5 @@
 // The parts behind the intelligence interface: what is being read, the course of a request, the state that follows from both, the places, and the evidence.
+import { pacer } from "../../src/renderer/core3d";
 import { describe, expect, it } from "vitest";
 import { ALL } from "../../src/core/desk/businesses";
 import { Facts } from "../../src/core/desk/facts";
@@ -82,4 +83,11 @@ describe("memory and windows", () => {
   it("puts a new window where nothing is, and never outside", () => {
     const a = { left: 92, top: 64, right: 1426, bottom: 690 }, used: Box[] = [], hit = (p: Box, q: Box) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h; for (let i = 0; i < 6; i++) { const b = freeSpot(380, 300, used, a); for (const u of used) expect(hit(b, u), `${i}`).toBe(false); used.push(b); } for (const b of [...used, freeSpot(380, 300, used, a), freeSpot(5000, 5000, used, a)]) { expect(b.x).toBeGreaterThanOrEqual(a.left); expect(b.y).toBeGreaterThanOrEqual(a.top); expect(b.x + b.w).toBeLessThanOrEqual(a.right + 1); expect(b.y + b.h).toBeLessThanOrEqual(a.bottom + 1); }
   });
+});
+describe("the core never draws more than the device can", () => {
+  /** A device that needs `ms` for each picture, one after another, and a screen that asks 60 times a second. */
+  const device = (ms: (t: number) => number, until: number) => { const p = pacer(), ends: number[] = []; let free = 0, busy = 0, most = 0, drawn = 0; for (let t = 0; t < until; t += 16.7) { while (ends.length && p.settle(t, ends[0] <= t, true)) ends.shift(); if (p.may(t)) { const a = Math.max(t, free); free = a + ms(t); busy += ms(t); ends.push(free); p.sent(t); drawn++; } most = Math.max(most, ends.length); } return { fps: (drawn * 1000) / until, share: busy / until, most }; };
+  it("runs at full speed on a device that keeps up", () => { expect(device(() => 5, 5000).fps).toBeGreaterThan(50); });
+  it("lets go when drawing is slow: one picture at a time, and less than half of the time", () => { for (const ms of [90, 200, 300]) { const r = device(() => ms, 20000); expect(r.most).toBe(1); expect(r.share, `${ms} ms`).toBeLessThan(0.5); expect(r.fps).toBeGreaterThan(1); } });
+  it("speeds up again when the device is free again", () => { const p = device((t) => (t < 5000 ? 250 : 5), 15000); expect(p.fps).toBeGreaterThan(30); });
 });

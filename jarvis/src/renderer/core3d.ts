@@ -49,6 +49,20 @@ const PATHF = `#version 300 es
 precision highp float; in float s; in float k; uniform float t; uniform vec3 deep, hot; out vec4 o;
 void main(){ float run=pow(fract(s*1.4-t*1.1),6.)+pow(fract(-s*1.2-t*.8),9.); vec3 c; float a; if(k>2.5){ c=vec3(1.,.42,.36); a=.55; } else if(k>1.5){ c=mix(deep,hot,.6); a=.42; } else if(k>.5){ c=hot; a=.28+run; } else { c=deep; a=.13; } a*=smoothstep(0.,.12,s); o=vec4(c*a,a); }`;
 
+/**
+ * Keeps the drawing from getting ahead of the device. Pictures that pile up unfinished block the app, until taps are no longer answered.
+ * A new one is sent only when the last is done, and when drawing is slow, the device gets more time without it than with it.
+ */
+export function pacer() {
+  let cost = 50, free = 0; const out: number[] = [];
+  return {
+    get cost() { return cost; },
+    /** Looks at the oldest picture. True: it is finished (or given up after four seconds), and no longer counts. */
+    settle(now: number, done: boolean, measured: boolean) { if (!out.length || (!done && now - out[0] < 4000)) return false; const c = Math.min(300, now - out.shift()!); if (measured) { cost += (c - cost) * (c < cost ? 0.5 : 0.35); free = now + (cost > 34 ? (cost - 34) * 1.5 : 0); } return true; },
+    may: (now: number) => out.length < (cost > 40 ? 1 : 2) && now >= free,
+    sent: (now: number) => void out.push(now),
+  };
+}
 export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (() => void) | null {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true }); if (!gl) return null;
   const made: WebGLProgram[] = [], prog = (v: string, f: string) => { const p = gl.createProgram()!; for (const [k, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]] as const) { const x = gl.createShader(k)!; gl.shaderSource(x, s); gl.compileShader(x); gl.attachShader(p, x); gl.deleteShader(x); } gl.bindAttribLocation(p, 0, "a"); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "shader"); made.push(p); const at = new Map<string, WebGLUniformLocation | null>(); return { p, u: (n: string) => { if (!at.has(n)) at.set(n, gl.getUniformLocation(p, n)); return at.get(n)!; } }; };
@@ -63,14 +77,15 @@ export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (()
   let W = 1, H = 1, ax = 1, ay = 1, px = 1; const size = () => { const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, d = Math.min(TIERS[tier].dpr, devicePixelRatio), m = Math.min(w, h); W = canvas.width = Math.round(w * d); H = canvas.height = Math.round(h * d); ax = m / w; ay = m / h; px = (d * m) / 300; };
   const ro = new ResizeObserver(size); ro.observe(canvas); size();
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches, ease = { lv: 0, beat: 0, pull: 0, think: 0, dim: 1, spin: 0, near: 0, prog: 0 }, deep = rgb(TONE.idle[0]), hot = rgb(TONE.idle[1]), act = new Float32Array(6);
-  let last = 0, raf = 0, timer = 0, speed = 1, time = 0, gone = false, n = 0, since = 0, slow = 0;
+  let last = 0, raf = 0, timer = 0, speed = 1, time = 0, gone = false, n = 0, since = 0, slow = 0, heavy = 0; const pace = pacer(), fences: WebGLSync[] = [];
   const draw = (now: number) => {
     const i = read(), quiet = i.mode === "idle" || i.mode === "offline" || i.mode === "listening", rest = live.unused && quiet && i.level < 0.03 && ease.lv < 0.03;
     // On a phone nobody is using, the picture comes to a stop and is drawn once a second, so the processor can sleep in between.
     speed += ((rest ? 0 : 1) - speed) * 0.08; if (rest && speed < 0.02) { speed = 0; n = 0; timer = window.setTimeout(() => { raf = requestAnimationFrame(draw); }, 1000); } else raf = requestAnimationFrame(draw);
     // At rest thirty pictures a second look the same as sixty and cost half. While something happens it runs as fast as the screen does, on a device that can.
-    const want = live.calm ? 95 : tier === 2 && !quiet ? 0 : 30; if (i.paused || gone) { n = 0; return; } if (now - last < want) return; const gap = now - last, dt = Math.min(0.1, gap / 1000) * speed; last = now;
+    const want = live.calm ? 95 : tier === 2 && !quiet ? 0 : 30; if (i.paused || gone) { n = 0; return; } while (fences.length && pace.settle(now, gl.getSyncParameter(fences[0], gl.SYNC_STATUS) === gl.SIGNALED, speed > 0)) gl.deleteSync(fences.shift()!); if (now - last < want || !pace.may(now)) return; const gap = now - last, dt = Math.min(0.1, gap / 1000) * speed; last = now;
     if (speed > 0.9) { if (!n) since = now; if (++n > 45) { const fps = ((n - 1) * 1000) / (now - since); live.core = { fps: Math.round(fps), tier, size: `${W} by ${H}` }; n = 0; slow = fps < (live.calm ? 7 : 22) ? slow + 1 : 0; if (slow > 1 && tier > 0) { slow = 0; tier--; live.core.tier = tier; size(); route(); } } }
+    if (speed > 0.9 && pace.cost > 120) { if (++heavy > 3 && tier > 0) { heavy = 0; n = 0; tier--; if (live.core) live.core.tier = tier; size(); route(); } } else heavy = 0;
     const k = 1 - Math.exp(-dt * 9), to = (a: keyof typeof ease, v: number, q = k) => { ease[a] += (v - ease[a]) * q; }; to("lv", i.mode === "listening" ? i.level : 0, 0.4); to("beat", i.mode === "speaking" ? Math.exp(-(now - i.word) / 190) : 0, 0.55); to("pull", i.mode === "thinking" ? 1 : i.mode === "investigating" ? 0.45 : 0); to("think", i.mode === "thinking" || i.mode === "investigating" ? 1 : 0); to("dim", i.mode === "offline" ? 0.55 : 1); to("spin", (i.mode === "executing" || i.mode === "investigating") && i.progress === null ? 1 : 0); to("prog", i.progress ?? 0, 0.2);
     const [a, b] = TONE[i.mode].map(rgb); for (let c = 0; c < 3; c++) { deep[c] += (a[c] - deep[c]) * k; hot[c] += (b[c] - hot[c]) * k; } if (!still) time += dt * (1 + ease.lv * 1.6 + ease.think * 0.9);
     if (i.links.length !== links) { links = i.links.length; route(); } i.links.forEach((l, j) => { act[j] = { quiet: 0, busy: 1, ok: 2, failed: 3 }[l.state]; });
@@ -79,10 +94,11 @@ export function startCore(canvas: HTMLCanvasElement, read: () => CoreInput): (()
     use(field, quad.v); gl.uniform1f(field.u("think"), ease.think); gl.uniform1f(field.u("waves"), TIERS[tier].waves); gl.uniform1f(field.u("prog"), i.progress === null ? -1 : ease.prog); gl.uniform1f(field.u("spin"), ease.spin); gl.drawArrays(gl.TRIANGLES, 0, 3);
     use(path, ways.v); gl.uniform1fv(path.u("act[0]"), act); gl.drawArrays(gl.LINES, 0, seg);
     use(dots, cloud.v); gl.uniform1f(dots.u("pull"), still ? 0 : ease.pull); gl.uniform1f(dots.u("near"), ease.near); gl.uniform1f(dots.u("px"), px); gl.drawArrays(gl.POINTS, 0, Math.min(pts.length / 4, TIERS[tier].points));
+    const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (f) { fences.push(f); pace.sent(now); }
   };
   raf = requestAnimationFrame(draw);
   // The system may take the graphics chip away from an app in the background. The page then starts the core again when it comes back.
   const lost = (e: Event) => { e.preventDefault(); gone = true; }, back = () => canvas.dispatchEvent(new Event("core-again", { bubbles: true })); canvas.addEventListener("webglcontextlost", lost); canvas.addEventListener("webglcontextrestored", back);
   const wake = () => { if (timer) { clearTimeout(timer); timer = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); } }; addEventListener("pointerdown", wake); addEventListener("jarvis-wake", wake);
-  return () => { removeEventListener("pointerdown", wake); removeEventListener("jarvis-wake", wake); clearTimeout(timer); cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", back); for (const p of made) gl.deleteProgram(p); for (const x of bufs) gl.deleteBuffer(x); for (const x of vaos) gl.deleteVertexArray(x); };
+  return () => { removeEventListener("pointerdown", wake); removeEventListener("jarvis-wake", wake); clearTimeout(timer); cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", back); for (const f of fences) gl.deleteSync(f); for (const p of made) gl.deleteProgram(p); for (const x of bufs) gl.deleteBuffer(x); for (const x of vaos) gl.deleteVertexArray(x); };
 }
