@@ -88,3 +88,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 @media (max-height: 640px) { .rail button { min-height: 44px; } .rail .end { margin-top: 2px; } } @media (min-width: 701px) and (max-width: 1000px) { .holo.large > .holo-dock { left: calc(50% + 40px); width: min(680px, calc(100vw - 112px)); } }
 .hud .sensor, .holo .sensor { border-color: transparent; background: none; }
 .anchor.aside { right: calc(64% - 74px); } .anchor.aside .nodes { font-size: 12px; }
+.rail span { letter-spacing: -.25px; }

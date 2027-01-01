@@ -226,3 +226,69 @@ speech or text -> understand (rules, no AI needed) -> presenter -> parts, one af
 | Trends of members and sales | PROPOSED. Orion keeps only the newest report, so there is no history to draw |
 | The AI's own answers | PARTIAL. Streaming is tested against a stand-in. No Claude API key was available |
 | Saving a report on Android 8 and 9 | Not offered. It would need an extra permission |
+
+## 9. The intelligence interface (version 0.6.0)
+
+```
+questions to services --> trace --+
+pictures, actions, speech --------+--> course of the request --> state --> core, status line, small mark
+microphone, connection -----------+      (steps, with times)    (one answer for all three)
+```
+
+The part that understands and reads (`src/core`) knows nothing about how it looks. The part that draws (`src/renderer`) gets the state and draws it. It can't light up a service by itself.
+
+### What was there before, and what happened to it
+
+| Area | Before | Now |
+|---|---|---|
+| Interface and visual style | VERIFIED, blue, panels around a clock | Black, graphite and emerald. Amber and red are kept for waiting and failure |
+| The core | PARTIAL. Showed speech and thinking | VERIFIED. Nine states, all from real events |
+| Navigation | VERIFIED, ten technical panels | Eight places. The panels are still there, under System and Menu |
+| Desk windows | VERIFIED | Kept. Added: pin, free-spot placement, actions, rooms |
+| Portfolio | PARTIAL, a list | VERIFIED. A map of the group; each company has its own subjects |
+| Research | Absent | VERIFIED for the companies' own sources. No internet search: no service is connected |
+| Operations | PARTIAL, spread over subjects | VERIFIED |
+| Memory | PARTIAL, invisible | VERIFIED. Visible, and can be forgotten |
+| Commands, approvals, audit, permissions | VERIFIED | Unchanged |
+| Hand tracking, speech, Android and Windows controls | VERIFIED | Unchanged |
+| Orion sign-in and its database | BLOCKED, no owner account exists yet | Unchanged. No database was changed or merged |
+
+### States of the core
+
+| State | Caused by |
+|---|---|
+| At rest | Nothing is going on. After a while without use it nearly stops drawing |
+| Listening | The microphone's measured level moves the surface |
+| Understanding | A request is being worked out |
+| Reading | Questions are open. A line lights up for each service asked, and the ring fills with the answers that came |
+| Working | An action is under way. The ring turns, because the amount is not known |
+| Speaking | Each word spoken |
+| Waiting for you | An approval is open |
+| Failure | The last request failed. Shown for nine seconds with the reason that was given |
+| Offline | The device reports no connection. Says what still works |
+
+### Measured
+
+Middle of three runs in a phone-sized browser slowed to a quarter of the processor speed, on a 1.6 Mbit/s line. This is a simulation, not a phone.
+
+| | 0.5.1 | 0.6.0 |
+|---|---|---|
+| First picture | 3.5 s | 2.9 s |
+| Home page ready | 5.7 s | 4.4 s |
+| Loaded before use | 468 kB | 359 kB |
+| Memory of the page's code | 9.5 MB | 5.5 MB |
+| A typed command shows a reaction | 50 ms | 53 ms |
+
+The core used to need the three.js library (about 480 kB unpacked). It is now drawn by 9 kB of our own code. It has three levels of detail, measures its own frame rate, and drops a level when a device can't keep up. The System page shows the measured rate. Smoothness, warmth and battery use on a real phone are NOT measured.
+
+### Not done, and why
+
+| What | Status |
+|---|---|
+| Sales, members, costs, alerts, agents, tasks | BLOCKED. Needs the Orion owner account and the companies' reports |
+| Forecasts | PROPOSED. There is no history to work from |
+| Research on the open internet | PROPOSED. Needs a search service |
+| Load of the companies' servers | PROPOSED. Needs a Cloudflare access key |
+| Builds and code of CozyWash, DAWG Clothing and Ocean Breeze | BLOCKED. Private repositories |
+| Conversation with the AI itself | PARTIAL. Needs a Claude API key; tested against a stand-in |
+| Voice and gestures on a real phone | PARTIAL. Tested with stand-in speech and touches in a browser and an emulator |
