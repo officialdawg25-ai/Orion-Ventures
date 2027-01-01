@@ -5,7 +5,7 @@ on: { push: { branches: ["claude/modest-noether-p7x6sk"], paths: [".github/workf
 defaults: { run: { working-directory: jarvis } }
 jobs:
   build:
-    strategy: { matrix: { kind: [same, nocore] } }
+    strategy: { matrix: { kind: [plain, live] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -13,6 +13,7 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.kind == 'live' && 'main' || github.sha }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: jarvis/package-lock.json }
       - uses: actions/setup-java@v4
@@ -22,9 +23,11 @@ jobs:
       - uses: actions/cache@v4
         with: { path: jarvis/.cache/models, key: "android-models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
       - run: npm ci --ignore-scripts
-      - if: matrix.kind == 'nocore'
-        run: sed -i 's/^  const gl = canvas.getContext("webgl2".*$/  if (canvas) return null;\n&/' src/renderer/core3d.ts && git diff --stat
       - run: npm run android:assets
+      - if: matrix.kind == 'plain'
+        run: |
+          f=$(find android -path '*web/web/index.html' | head -1); echo "$f"; rm -rf "$(dirname "$f")"/*
+          echo '<!doctype html><meta name=viewport content="width=device-width"><body style="background:#06110d;color:#9fd;font:20px sans-serif"><p id=t>0</p><p><button onclick="t.textContent=Date.now()">One</button> <button>Two</button></p><input><script>JarvisNative.call(1,"speechStart",JSON.stringify({wake:0.5}));setInterval(()=>t.textContent=new Date().toLocaleTimeString(),1000)</script>' > "$f"
       - name: Signing key
         run: |
           f="$RUNNER_TEMP/jarvis.keystore"
@@ -44,11 +47,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { kind: [same, nocore, clock], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
+    strategy: { fail-fast: false, matrix: { kind: [plain, live], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: "apk-${{ matrix.kind == 'nocore' && 'nocore' || 'same' }}", path: "${{ runner.temp }}/apk" }
+        with: { name: "apk-${{ matrix.kind }}", path: "${{ runner.temp }}/apk" }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bash scripts/android-stress-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" 2 11
-        env: { STRESS_APP: "${{ matrix.kind == 'clock' && 'com.google.android.deskclock' || '' }}" }
