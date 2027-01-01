@@ -5,6 +5,7 @@ on: { push: { branches: ["claude/modest-noether-p7x6sk"], paths: [".github/workf
 defaults: { run: { working-directory: jarvis } }
 jobs:
   build:
+    strategy: { matrix: { kind: [same, nocore] } }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -21,6 +22,8 @@ jobs:
       - uses: actions/cache@v4
         with: { path: jarvis/.cache/models, key: "android-models-${{ hashFiles('jarvis/scripts/fetch-models.mjs') }}" }
       - run: npm ci --ignore-scripts
+      - if: matrix.kind == 'nocore'
+        run: sed -i 's/^  const gl = canvas.getContext("webgl2".*$/  if (canvas) return null;\n&/' src/renderer/core3d.ts && git diff --stat
       - run: npm run android:assets
       - name: Signing key
         run: |
@@ -36,15 +39,16 @@ jobs:
           gradle :app:assembleRelease -Pabi=x86_64 --no-daemon && cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/emulator-release.apk"
           gradle :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64 --no-daemon
       - uses: actions/upload-artifact@v4
-        with: { name: emulator-release, path: "${{ runner.temp }}/emulator-release.apk", retention-days: 1 }
+        with: { name: "apk-${{ matrix.kind }}", path: "${{ runner.temp }}/emulator-release.apk", retention-days: 1 }
   compare:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { from: [new], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], include: [{ from: old, n: 1 }, { from: old, n: 2 }] } }
+    strategy: { fail-fast: false, matrix: { kind: [same, nocore, clock], n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: emulator-release, path: "${{ runner.temp }}/apk", run-id: "${{ matrix.from == 'old' && '53188783875' || github.run_id }}", github-token: "${{ github.token }}" }
+        with: { name: "apk-${{ matrix.kind == 'nocore' && 'nocore' || 'same' }}", path: "${{ runner.temp }}/apk" }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bash scripts/android-stress-test.sh "$RUNNER_TEMP/apk/emulator-release.apk" 2 11
+        env: { STRESS_APP: "${{ matrix.kind == 'clock' && 'com.google.android.deskclock' || '' }}" }
