@@ -25,7 +25,9 @@ rec=$(adb shell dumpsys audio | grep -c "pack:$app.*rec start" || true); cam=$(a
 note "in the background: $locks wake locks, $svc services of its own, $jobs jobs, $al alarms, camera users $cam (user $uid)"; [ "$locks$svc$jobs$al$cam" = 00000 ] || fault "something is left in the background"
 adb logcat -c; adb shell am start -n $app/.MainActivity > /dev/null; timeout 60 bash -c 'until adb logcat -d -s Jarvis | grep -q "Speech is ready"; do sleep 1; done'; note "back again: $(adb logcat -d -s Jarvis | grep -o 'Speech is ready.*' | tail -1)"
 note "storage: $(adb shell du -sk /data/data/$app | awk '{print int($1/1024)}') MB of data, $(adb shell "du -sk \$(dirname \$(pm path $app | sed 's/package://'))" | awk '{print int($1/1024)}') MB installed"
-# Thousands of random touches, turns and keys. It must neither crash nor stop answering.
-adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s 11 -v 4000 > "$out/monkey.txt" 2>&1 || { tail -30 "$out/monkey.txt"; exit 1; }
-adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $app" && exit 1; grep -q "Events injected: 4000" "$out/monkey.txt"; note "4000 random touches and keys: no crash, no freeze"
+# Thousands of random touches, turns and keys, in three different orders. It must neither crash nor stop answering. If it does: who stopped, why, and where its main thread was.
+why() { echo "STRESS order $1 stopped. Cause:"; grep -nE "NOT RESPONDING|CRASH|^ANR in|^// (Short|Long) Msg|Reason:|^Load:|Events injected" "$2" | head -20; adb logcat -d | grep -E "ANR in|Reason:|Input dispatching|FATAL|Fatal signal|am_anr|Slow (operation|dispatch)|lowmemorykiller|onTrimMemory" | tail -25; adb logcat -d -s Jarvis | tail -8
+  grep -nE "% .*(jarvis|webview|system_server|systemui|surfaceflinger|TOTAL)" "$2" | head -24; f=$(adb shell "ls -t /data/anr 2>/dev/null" | tr -d "\r" | head -1); [ -z "$f" ] || { echo "STRESS main threads from $f:"; adb shell "cat /data/anr/$f" | tr -d "\r" | awk '/^----- pid|^Cmd line/{print} /^"(main|CrRendererMain|RenderThread)"/{p=1;n=0} p{print; if(++n>34||/^$/)p=0}' | head -150; }; }
+for seed in 11 12 13; do t="$out/monkey-$seed.txt"; adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s $seed -v 4000 > "$t" 2>&1 || { why $seed "$t"; exit 1; }
+  ! adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $app" || { why $seed "$t"; exit 1; }; grep -q "Events injected: 4000" "$t"; note "4000 random touches and keys, order $seed: no crash, no freeze"; done
 [ $bad = 0 ]
