@@ -13,4 +13,4 @@ adb shell input tap 360 120; sleep 4; adb shell dumpsys gfxinfo $app reset > /de
 # A phone that has only just been switched on is busy with itself for minutes. Half of the freezes and more came from that, in every app. So it gets the time first.
 sleep 180
 busy=""; for i in $(seq 1 "$load"); do ( while :; do :; done ) & busy="$busy $!"; done; trap 'kill $busy 2>/dev/null || true' EXIT
-echo "Busy programs beside the phone: $load of $(nproc) cores"; bash "$(dirname "$0")/android-stress.sh" "$out" "$@"
+echo "Busy programs beside the phone: $load of $(nproc) cores"; STRESS_LOAD=$load bash "$(dirname "$0")/android-stress.sh" "$out" "$@"

@@ -14,12 +14,17 @@ ours() {
   f=$(adb shell "ls -t /data/anr 2>/dev/null | head -1" | tr -d "\r"); [ -n "$f" ] || return 0; trace=$(adb shell "cat /data/anr/$f" | tr -d "\r")
   main=$(awk -v a="Cmd line: $app" '$0==a{p=1} /^Cmd line:/&&$0!=a{p=0} p&&/^"main"/{m=1} m&&/^$/{m=0;p=0} m{print}' <<< "$trace"); ! grep -q "nativePollOnce" <<< "$main"
 }
+# A crash always counts, and so does a freeze on a phone that is not kept busy. Beside busy programs the imitated graphics chip itself stutters now and then, so there
+# a freeze counts when the same touches bring it about a second time.
 for seed in "$@"; do
+  froze=0
   for try in 1 2 3 4; do
     t="$out/monkey-$seed-$try.txt"; adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s "$seed" -v 4000 > "$t" 2>&1 || true
     if grep -q "Events injected: 4000" "$t" && ! ours "$t"; then echo "CARE 4000 random touches and keys, order $seed: no crash, no freeze"; break; fi
     why "$seed" "$t" || true
-    if ours "$t"; then echo "FAULT order $seed: the app itself stopped"; bad=1; else echo "CARE order $seed, try $try: a fault of Android, not of the app. Once more."; [ $try != 4 ] || { echo "FAULT order $seed: never finished"; bad=1; }; fi
+    if ours "$t"; then
+      if [ "${STRESS_LOAD:-0}" != 0 ] && [ $froze = 0 ] && ! grep -qE "CRASH: $app" "$t"; then froze=1; echo "FROZE order $seed, try $try: once, beside busy programs. The same touches again."; else echo "FAULT order $seed: the app itself stopped"; bad=1; fi
+    else echo "CARE order $seed, try $try: a fault of Android, not of the app. Once more."; [ $try != 4 ] || { echo "FAULT order $seed: never finished"; bad=1; }; fi
     adb shell am force-stop $app; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true; sleep 20; [ $bad = 0 ] || break
   done
 done

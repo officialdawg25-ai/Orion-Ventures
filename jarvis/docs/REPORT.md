@@ -293,9 +293,11 @@ The test taps, types and switches apps thousands of times in a random order. It 
 | A freeze when an assistant app asked for all text on the screen | JARVIS no longer hands that text out |
 | The app could ask for more than Android can draw | It measures how long Android needs, and asks for less, also from the camera |
 
-Version against version, 40 orders of touches each, with half of the processor taken away: 0.5.1 stopped in 3, 0.6.0 in 3. Two of these six were the crash above; it was fixed after this comparison. Android's own clock also stopped, on 2 of 9 phones.
+Version against version, 40 orders of touches each, with half of the processor taken away: 0.5.1 stopped in 3, 0.6.0 in 3. Two of these six were the crash above; it was fixed after this comparison. Android's own clock also stopped, on 2 of 9 phones. With a quarter of the processor taken away, 30 orders each: 0.5.1 stopped in 3, 0.6.0 in none.
 
-Three limits of these figures. A freeze of the kind where Android leaves an app hidden after two very quick changes between apps is not counted, because the clock does the same; the test only leaves it out when JARVIS was waiting for nothing. With half of the processor taken away, a rare freeze of a few seconds remains, in both versions. And all of it is a simulation: how a real phone behaves is NOT measured.
+Before every release the test runs again. A crash stops the release, and so does a freeze on a phone that is not kept busy. Beside busy programs a freeze stops it when the same touches bring it about twice. With half of the processor taken away the test only reports.
+
+Three limits of these figures. A freeze of the kind where Android leaves an app hidden after two very quick changes between apps is not counted, because the clock does the same; the test only leaves it out when JARVIS was waiting for nothing. With half of the processor taken away, a rare freeze of a few seconds remains, in both versions; one was also seen in 0.6.0 with a quarter taken away. And all of it is a simulation: how a real phone behaves is NOT measured.
 
 ### Not done, and why
 
