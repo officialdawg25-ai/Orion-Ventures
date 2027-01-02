@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
     // ---- answers to the page
     private fun js(v: Any?): String = when (v) { null -> "null"; is String -> JSONObject.quote(v); else -> v.toString() }
     private fun event(o: JSONObject) = run("window.__jarvis.event($o)")
-    private fun run(code: String) { runOnUiThread { if (!isDestroyed) web.evaluateJavascript(code, null) } }
+    private fun run(code: String) { runOnUiThread { if (!isDestroyed && ::web.isInitialized) web.evaluateJavascript(code, null) } } // there is no page when the web view is too old
     /** Runs on the main thread and waits, so that a failure reaches whoever asked. */
     private fun onMain(f: () -> Unit) {
         val r = java.util.concurrent.FutureTask { f() }
