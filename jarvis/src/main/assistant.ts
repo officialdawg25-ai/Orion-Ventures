@@ -5,6 +5,7 @@ import { soundsLike } from "../core/hearing";
 import { parse, stripWake, clean, type Parsed, type UiCommand } from "../core/intents";
 import type { Ai } from "./ai";
 import { overlap, Talk, withoutEcho } from "../core/desk/talk";
+import type { Tracer } from "../core/desk/trace";
 import type { Presenter } from "../core/desk/presenter";
 
 export type Phase = "idle" | "listening" | "thinking" | "executing" | "approval" | "presenting";
@@ -15,7 +16,7 @@ export type AssistantDeps = {
   engine: ActionEngine; ai: Ai | null; aiEnabled: () => boolean; honorific: () => string;
   /** Speaks one sentence. `spoke(id)` has to be called when it has been said. */
   say: (text: string, id: number) => void; hush: () => void; ui: (c: UiCommand) => Promise<string | null>; activate: (how: string) => void;
-  onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; /** Is the conversation meant to go on without the wake word? */ open?: () => boolean; /** Back to waiting for the wake word. */ rest?: () => void; desk?: Presenter; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
+  onPhase: (p: Phase) => void; onTurn: (t: Turn) => void; listenFor: (ms: number) => void; followUpMs: () => number; /** Is the conversation meant to go on without the wake word? */ open?: () => boolean; /** Back to waiting for the wake word. */ rest?: () => void; desk?: Presenter; trace?: Tracer; voiceActive: () => boolean; onExecuted?: (e: Execution) => void;
   /** Set on a phone. `unavailable` explains, in words, why this device can't do something the computer version can. */
   phone?: { unavailable: (tool: string) => string | null };
 };
@@ -129,7 +130,7 @@ export class Assistant {
         const n = this.lastTool; this.lastTool = null;
         // The first sentence is spoken while the rest is still being written.
         let first = 0; const speak = (s: string) => { void this.talk.say(s, first > 0); first ||= Date.now(); }, on = desk?.summary(), note = [n ? `the last direct command was "${n.title}", status ${n.status}: ${n.result}` : "", on ?? ""].filter(Boolean).join("; ");
-        const r = await this.d.ai.ask(rest, note || undefined, !!n && !!this.d.engine.tools.get(n.tool)?.untrusted, speak);
+        const over = this.d.trace?.begin("ai"); let r; try { r = await this.d.ai.ask(rest, note || undefined, !!n && !!this.d.engine.tools.get(n.tool)?.untrusted, speak); over?.(true); } catch (e) { over?.(false); throw e; }
         for (const e of r.executions) this.d.onExecuted?.(e);
         if (r.text) this.turn("assistant", r.text, { ms: (first || Date.now()) - t0 }); if (!first && r.text) void this.talk.say(r.text);
       } else this.say(addressed || source !== "voice" ? "I didn't understand that as a command. Open questions need an AI model, which isn't connected yet." : "Sorry, I didn't catch that.");

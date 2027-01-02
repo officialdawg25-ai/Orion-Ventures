@@ -24,7 +24,7 @@ export function fetchNet(opt: { opaque?: boolean; extra?: (url: string) => Recor
 export class Unavailable extends Error { constructor(m: string, public signIn = false) { super(m); } }
 export type Read<T> = { value: T; source: Source };
 type Kept = { at: number; value: unknown };
-const FRESH = 60_000;
+const FRESH = 60_000, KEPT: Record<string, string> = { activity: "Code changes", builds: "Automated checks", failures: "Failed checks", deploy: "Deployments", parts: "Parts of each app", site: "Website response times", db: "Database response times" };
 /** Remembers what was read and when. If a source stops answering, the earlier reading is shown and called "cached", never "live". */
 export class Reader {
   private kept = new Map<string, Kept>(); private busy = new Map<string, Promise<unknown>>(); hold = 180_000; private since = -1;
@@ -39,6 +39,12 @@ export class Reader {
     } catch (e) { if (!had || (e instanceof Unavailable && e.signIn)) throw e; return src(had, "cached", `Couldn't refresh: ${why(e)}`); }
   }
   forget(secretOnly = false) { for (const k of [...this.kept.keys()]) if (!secretOnly || k.startsWith("!")) this.kept.delete(k); if (!secretOnly) this.write(); }
+  /** What is kept, in groups, for the page that shows the user what JARVIS remembers. */
+  summary(): { readings: { name: string; n: number; newest: number }[]; secret: number } {
+    const by = new Map<string, { name: string; n: number; newest: number }>(); let secret = 0;
+    for (const [k, v] of this.kept) { if (k.startsWith("!")) { secret++; continue; } const name = KEPT[k.split("/")[0]] ?? "Other", g = by.get(name) ?? { name, n: 0, newest: 0 }; by.set(name, { name, n: g.n + 1, newest: Math.max(g.newest, v.at) }); }
+    return { readings: [...by.values()].sort((a, b) => b.newest - a.newest), secret };
+  }
   /** Everything read before now has to be read again. */
   refresh() { this.since = this.now(); }
   private write() { const l = [...this.kept].filter(([k]) => !k.startsWith("!")).sort((a, b) => b[1].at - a[1].at).slice(0, 60); try { this.disk?.save(JSON.stringify(Object.fromEntries(l))); } catch { /* storage full: keep in memory */ } }

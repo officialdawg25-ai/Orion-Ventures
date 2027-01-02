@@ -9,7 +9,8 @@ function body(b: Body): string {
     case "lines": return b.series.map((s) => `<h3>${e(s.name)}</h3>${table([b.x === "date" ? "When" : "Day", b.unit], s.points.map((p) => [b.x === "date" ? when(p.x) : p.x, p.v]))}`).join("");
     case "bars": return table(["", b.unit], b.items.map((i) => [i.label, i.v])); case "status": return table(["Item", "Now", "", "Detail"], b.rows.map((r) => [r.label, r.value, MARK[r.state], [r.detail, r.at ? when(r.at) : ""].filter(Boolean).join(", ")]));
     case "table": return table(["", ...b.cols], b.rows.map((r) => [r.label, ...r.cells.map((c) => c.text)])); case "events": return table(["When", "What", "Result"], b.items.map((i) => [when(i.at), i.title, MARK[i.state]]));
-    case "graph": return table(["Part", "What was found", "Found in"], b.nodes.slice(1).map((n) => [n.label, n.detail, n.from])); case "note": return `<p>${e(b.text)}</p>`;
+    case "graph": return table(["Part", "What was found", "Found in"], b.nodes.slice(1).map((n) => [n.label, n.detail, n.from])); case "map": return table(["Company", "Now", "", "Detail", "Runs on"], [b.centre, ...b.items].map((i) => [i.label, i.value, MARK[i.state], i.detail, i.services.join(", ")]));
+    case "note": return `${b.title ? `<h3>${e(b.title)}</h3>` : ""}<p>${e(b.text)}</p>`;
   }
 }
 export const fileName = (v: View) => `JARVIS ${v.title.replace(/[^\w -]+/g, "").slice(0, 60).trim()} ${new Date(v.at).toISOString().slice(0, 16).replace("T", " ").replace(":", "")}.html`;

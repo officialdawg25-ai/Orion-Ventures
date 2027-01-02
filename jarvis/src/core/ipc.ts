@@ -5,6 +5,7 @@ import type { PointerState } from "./gestures";
 import type { Settings } from "./settings";
 import type { Stats } from "../main/telemetry";
 import type { Phase, Turn } from "../main/assistant";
+import type { Trace } from "./desk/trace";
 import type { DeskEvent } from "./desk/types";
 import type { DeskRequest } from "./desk/requests";
 
@@ -19,7 +20,7 @@ export type SensorState = { camera: boolean; mic: boolean; awake?: boolean };
 /** Main -> interface */
 export type Push =
   | { ch: "phase"; v: Phase } | { ch: "turn"; v: Turn } | { ch: "exec"; v: Execution } | { ch: "stats"; v: Stats } | { ch: "speech"; v: SpeechState }
-  | { ch: "say"; v: { id: number; text: string } } | { ch: "desk"; v: DeskEvent } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "update"; v: Update } | { ch: "overlay"; v: Overlay };
+  | { ch: "say"; v: { id: number; text: string } } | { ch: "desk"; v: DeskEvent } | { ch: "trace"; v: Trace } | { ch: "hush"; v: null } | { ch: "ui"; v: { id: number; command: UiCommand } } | { ch: "activate"; v: string } | { ch: "clap"; v: null } | { ch: "hidden"; v: { desktop: boolean } } | { ch: "desktop"; v: boolean } | { ch: "sensors_off"; v: string } | { ch: "sensors_on"; v: null } | { ch: "settings"; v: Settings } | { ch: "update"; v: Update } | { ch: "overlay"; v: Overlay };
 /** Interface -> main, with an answer */
 export interface Calls {
   boot(): Promise<Boot>;

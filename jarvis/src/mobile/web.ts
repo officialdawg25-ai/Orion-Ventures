@@ -53,7 +53,7 @@ export function web(version: string): Bridge {
   // iPhones only speak after a touch has allowed it once.
   addEventListener("pointerup", () => { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }, { once: true });
   return createBridge({
-    device, version, store: localStorage, phone: { kind: "web", panels: ["system", "conversation", "activity", "tracking", "clock", "settings"], mic: (ended) => speech.port(ended) },
+    device, version, store: localStorage, phone: { kind: "web", panels: ["system", "conversation", "activity", "tracking", "clock", "memory", "settings"], mic: (ended) => speech.port(ended) },
     net: fetchNet({ opaque: true }),
     // The Orion site in this browser keeps its sign-in under the same name, so one sign-in serves both.
     vault: { load: () => localStorage.getItem(SESSION), save: (v) => { if (v === null) localStorage.removeItem(SESSION); else localStorage.setItem(SESSION, v); } },

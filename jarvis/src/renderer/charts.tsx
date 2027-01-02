@@ -1,6 +1,6 @@
 // Draws what the presentation engine sends: small SVG charts, lists and diagrams. Nothing here makes up or smooths a number.
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { Body, Mark, Node, Row, Series } from "../core/desk/types";
+import type { Body, MapItem, Mark, Node, Row, Series } from "../core/desk/types";
 
 export const ink = (slot: number) => (slot < 0 ? "var(--s-none)" : `var(--s${slot % 8})`);
 const MARK: Record<Mark, { word: string; d: string }> = {
@@ -30,8 +30,9 @@ function One({ b, big, act }: { b: Body; big?: boolean; act: Acts }) {
     case "status": return <ul className="states">{b.rows.map((r, i) => <li key={i}><State s={r.state} /><div><b>{r.label}</b><span>{r.value}</span>{r.detail && <small>{r.detail}</small>}{r.at && <small>{when(r.at)}</small>}</div>{r.more ? <button className="quiet" aria-label={`More about ${r.label}`} onClick={() => act.open(r)}>More</button> : r.url ? <button className="quiet" aria-label={`Open ${r.label} in the browser`} onClick={() => act.link(r.url!)}>Open</button> : null}</li>)}</ul>;
     case "table": return <div className="table" tabIndex={0} role="region" aria-label="Table"><table><thead><tr><td />{b.cols.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{b.rows.map((r) => <tr key={r.label}><th scope="row">{r.label}</th>{r.cells.map((c, i) => <td key={i}><span>{c.state && c.state !== "unknown" && <State s={c.state} />}{c.text}</span></td>)}</tr>)}</tbody></table></div>;
     case "events": return <ol className="events">{b.items.map((x, i) => <li key={i}><State s={x.state} /><div><b>{x.title}</b><small>{when(x.at)}{x.detail ? `. ${x.detail}` : ""}</small></div>{x.url && <button className="quiet" aria-label={`Open “${x.title}” in the browser`} onClick={() => act.link(x.url!)}>Open</button>}</li>)}</ol>;
-    case "graph": return <Graph nodes={b.nodes} edges={b.edges} />;
-    case "note": return <div className="note-body"><p>{b.text}</p>{b.connect && <p className="foot">{b.connect}</p>}{b.signIn && <button className="primary" onClick={act.signIn}>Sign in to Orion</button>}</div>;
+    case "graph": return <Zoom><Graph nodes={b.nodes} edges={b.edges} /></Zoom>;
+    case "map": return <Zoom><Group centre={b.centre} items={b.items} act={act} /></Zoom>;
+    case "note": return <div className={`note-body ${b.tone ?? ""}`}>{b.title && <h4>{b.title}</h4>}<p>{b.text}</p>{b.connect && <p className="foot">{b.connect}</p>}{b.signIn && <button className="primary" onClick={act.signIn}>Sign in to Orion</button>}</div>;
   }
 }
 const when = (t: number) => { const d = new Date(t), today = new Date().toDateString() === d.toDateString(), h = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); return today ? `Today, ${h}` : `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${h}`; };
@@ -61,6 +62,28 @@ function Plot({ series, unit, x, bars, big }: { series: Series[]; unit: string; 
   </figure>;
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Two fingers, a double tap or the buttons make a drawing larger; one finger then moves it. At its normal size a finger scrolls the page as usual. */
+function Zoom({ children }: { children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), [z, setZ] = useState({ k: 1, x: 0, y: 0 }), touch = useRef(new Map<number, { x: number; y: number }>()), start = useRef({ d: 0, cx: 0, cy: 0, z }), tap = useRef({ t: 0, x: 0, y: 0 }), cur = useRef(z); cur.current = z;
+  const keep = (k: number, x: number, y: number) => { const e = box.current!, K = Math.max(1, Math.min(3, k)); return { k: K, x: Math.max(e.clientWidth * (1 - K), Math.min(0, x)), y: Math.max(e.clientHeight * (1 - K), Math.min(0, y)) }; };
+  const at = (k: number, px?: number, py?: number) => { const e = box.current!, a = cur.current, x = px ?? e.clientWidth / 2, y = py ?? e.clientHeight / 2, K = Math.max(1, Math.min(3, k)); setZ(keep(K, x - ((x - a.x) / a.k) * K, y - ((y - a.y) / a.k) * K)); };
+  const mark = () => { const p = [...touch.current.values()], r = box.current!.getBoundingClientRect(), two = p.length > 1; start.current = { d: two ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, cx: (two ? (p[0].x + p[1].x) / 2 : p[0]?.x ?? 0) - r.left, cy: (two ? (p[0].y + p[1].y) / 2 : p[0]?.y ?? 0) - r.top, z: cur.current }; };
+  const move = (e: React.PointerEvent) => { if (!touch.current.has(e.pointerId)) return; touch.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); const p = [...touch.current.values()], s = start.current, r = box.current!.getBoundingClientRect(); if (p.length > 1 && s.d) { const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), K = Math.max(1, Math.min(3, (s.z.k * d) / s.d)), cx = (p[0].x + p[1].x) / 2 - r.left, cy = (p[0].y + p[1].y) / 2 - r.top; setZ(keep(K, cx - ((s.cx - s.z.x) / s.z.k) * K, cy - ((s.cy - s.z.y) / s.z.k) * K)); } else if (p.length === 1 && cur.current.k > 1) setZ(keep(s.z.k, s.z.x + p[0].x - r.left - s.cx, s.z.y + p[0].y - r.top - s.cy)); };
+  const off = (e: React.PointerEvent) => { touch.current.delete(e.pointerId); if (touch.current.size) mark(); };
+  return <div className={`zoom ${z.k > 1 ? "in" : ""}`}><div ref={box} className="pane" onPointerDown={(e) => { touch.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); mark(); const r = box.current!.getBoundingClientRect(), n = performance.now(); if (touch.current.size === 1 && !(e.target as HTMLElement).closest("button") && n - tap.current.t < 320 && Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) < 26) { at(cur.current.k > 1 ? 1 : 2, e.clientX - r.left, e.clientY - r.top); tap.current.t = 0; } else tap.current = { t: n, x: e.clientX, y: e.clientY }; }} onPointerMove={move} onPointerUp={off} onPointerCancel={off} onPointerLeave={off}><div style={{ transform: `translate(${z.x}px,${z.y}px) scale(${z.k})`, transformOrigin: "0 0" }}>{children}</div></div>
+    <div className="zoomkeys"><button className="ib quiet" aria-label="Make the drawing larger" disabled={z.k >= 3} onClick={() => at(z.k * 1.5)}>+</button><button className="ib quiet" aria-label="Make the drawing smaller" disabled={z.k <= 1} onClick={() => at(z.k / 1.5)}>−</button></div></div>;
+}
+/** The group: who belongs to whom, and how each company stands. The lines are ownership; a broken line means that nothing answers at the other end. */
+function Group({ centre, items, act }: { centre: MapItem; items: MapItem[]; act: Acts }) {
+  const [ref, W] = useWidth(), [sel, setSel] = useState<string | null>(null), wide = W >= 620, all = [centre, ...items], s = all.find((i) => i.business === sel), bw = wide ? Math.min(178, W * 0.26) : W / 2 - 10, bh = 58, pos = new Map<string, { x: number; y: number }>(), H = wide ? 430 : 92 + Math.ceil(items.length / 2) * (bh + 20);
+  if (W) { if (wide) { pos.set(centre.business, { x: W / 2, y: H / 2 }); items.forEach((n, i) => { const a = -Math.PI / 2 + (i / items.length) * Math.PI * 2; pos.set(n.business, { x: W / 2 + Math.cos(a) * (W / 2 - bw / 2 - 4), y: H / 2 + Math.sin(a) * (H / 2 - bh / 2 - 4) }); }); } else { pos.set(centre.business, { x: W / 2, y: bh / 2 + 2 }); items.forEach((n, i) => pos.set(n.business, { x: items.length % 2 && i === items.length - 1 ? W / 2 : i % 2 ? W - bw / 2 - 2 : bw / 2 + 2, y: 92 + Math.floor(i / 2) * (bh + 20) + bh / 2 })); } }
+  const c = pos.get(centre.business), up = (i: MapItem) => i.state !== "bad" && i.state !== "unknown";
+  return <div className="graph group"><div ref={ref} style={{ height: H, position: "relative" }}>
+    {c && <svg width={W} height={H} aria-hidden>{items.map((n) => { const p = pos.get(n.business)!; return <path key={n.business} className={`${up(n) ? "" : "cut"} ${sel === n.business ? "on" : ""}`} d={wide ? `M${c.x} ${c.y}L${p.x} ${p.y}` : `M${c.x} ${c.y}V${p.y}H${p.x}`} />; })}</svg>}
+    {W > 0 && all.map((n) => { const p = pos.get(n.business)!; return <button key={n.business} className={n === centre ? "hub" : ""} aria-pressed={sel === n.business} style={{ left: p.x - bw / 2, top: p.y - bh / 2, width: bw, height: bh }} onClick={() => setSel(sel === n.business ? null : n.business)} onDoubleClick={() => act.open({ label: n.label, value: "", state: n.state, business: n.business, more: "overview" })}><State s={n.state} /><span>{n.label}<small>{n.value}</small></span></button>; })}
+  </div><div className="detail" role="status">{s ? <><p><b>{s.label}.</b> {s.about}. {s.detail}. <small>Runs on {s.services.join(", ")}</small></p><div className="chips"><button className="primary" onClick={() => act.open({ label: s.label, value: "", state: s.state, business: s.business, more: "overview" })}>Open {s.label}</button><button onClick={() => act.open({ label: s.label, value: "", state: s.state, business: s.business, more: "engineering" })}>Engineering</button><button onClick={() => act.open({ label: s.label, value: "", state: s.state, business: s.business, more: "research" })}>Evidence</button></div></> : <p>Tap a company to see how it stands.</p>}</div></div>;
+}
 
 /** Parts of a system and what talks to what. Side by side where there is room, one layer under the other on a phone. */
 function Graph({ nodes, edges }: { nodes: Node[]; edges: [string, string][] }) {

@@ -15,6 +15,8 @@ export function android(n: Native): Bridge {
     done(id: number, ok: boolean, v: unknown) { const w = waiting.get(id); waiting.delete(id); if (ok) w?.ok(v); else w?.no(new Error(String(v))); },
     /** Android's back gesture: closes what is open. False means there was nothing to close. */
     back() { const open = !!document.querySelector(".modal, .holo, .card, .sheet"); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return open; },
+    strained(on: boolean) { dispatchEvent(new CustomEvent("jarvis-strained", { detail: on })); },
+    covered(on: boolean) { dispatchEvent(new CustomEvent("jarvis-covered", { detail: on })); },
     away(on: boolean) { dispatchEvent(new CustomEvent("jarvis-away", { detail: on })); },
     event(e: Event) { if (e.t === "ai") talks.get(e.id)?.(e); else if (e.t === "tts") onTts(e.id, e.on, e.word); else if (onSpeech) onSpeech(e); else early.push(e); },
   };
@@ -47,7 +49,7 @@ export function android(n: Native): Bridge {
   };
   let hasKey = false; const info = call<{ version: string; hasKey: boolean; model: string; android: string; voices: string[] }>("info").then((i) => { hasKey = i.hasKey; voices = i.voices.map((name) => ({ name })); return i; });
   const bridge = createBridge({
-    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), sensors: (on) => void call("awake", { on }).catch(() => {}), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "settings"], voice },
+    device, version: __VERSION__, store: localStorage, hide: () => void call("hide"), sensors: (on) => void call("awake", { on }).catch(() => {}), phone: { kind: "android", panels: ["system", "apps", "controls", "conversation", "activity", "tracking", "clock", "memory", "settings"], voice },
     // The page itself can't reach the internet. Android asks for it, and only at the addresses on its own list.
     net: { request: (url, o) => call("reach", { url, method: o?.method ?? "GET", headers: o?.headers ?? {}, ...(o?.body ? { body: o.body } : {}) }), probe: (url) => call("probe", { url }) },
     vault: { load: () => call<string | null>("vaultLoad"), save: (v) => call<void>("vaultSave", { v }) }, save: (name, html) => call("saveReport", { name, html }),

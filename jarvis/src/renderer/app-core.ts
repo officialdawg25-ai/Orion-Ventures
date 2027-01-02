@@ -3,6 +3,10 @@ import { calibrate } from "../core/filter";
 import type { UiCommand } from "../core/intents";
 import type { MicPort, Overlay, VoicePort } from "../core/ipc";
 import type { Settings } from "../core/settings";
+import { begin, finish, onDesk, onExec, onSpeak, onTrace, type Trail } from "../core/desk/trail";
+import { ALL as COMPANIES } from "../core/desk/businesses";
+import type { Place } from "../core/desk/places";
+import { SHOWN_MS } from "../core/desk/signal";
 import { Interaction } from "./interact";
 import { Camera } from "./sensors/camera";
 import { plan, type Condition } from "../core/care";
@@ -14,7 +18,7 @@ import { closePanel, deskEvent, get, lastOpen, live, openPanel, PANELS, pending,
 
 const J = window.jarvis;
 export const ui = new Interaction({ pointer: (p) => J.pointer(p), clear: () => clearDesk(), holo: () => void openHolo(), size: () => ({ w: innerWidth, h: innerHeight }) });
-const spoken = [() => get().settings!.voice, (on: boolean) => { J.speaking(on); set({ speaking: on }); }, (id: number) => { linger(); J.spoke(id); }, () => { live.word = performance.now(); }] as const;
+const spoken = [() => get().settings!.voice, (on: boolean) => { J.speaking(on); set((s) => ({ speaking: on, ...(s.trail ? { trail: onSpeak(s.trail, on, Date.now()) } : {}) })); }, (id: number) => { linger(); J.spoke(id); }, () => { live.word = performance.now(); }] as const;
 export const voice: VoicePort = phone?.voice?.(...spoken) ?? new Voice(...spoken);
 
 export const camera = new Camera((m) => {
@@ -26,7 +30,7 @@ export const camera = new Camera((m) => {
 export const mic: MicPort = phone?.mic?.((why) => stopMic(why)) ?? new Mic((s) => J.audio(s), (why) => stopMic(why));
 live.micLevel = () => mic.level;
 // Development builds only: the desktop process never loads "#test" in a packaged app.
-if (location.hash === "#test" && !phone || import.meta.env.MODE === "e2e") (window as unknown as { __t: object }).__t = { ui, live, get };
+if (location.hash === "#test" && !phone || import.meta.env.MODE === "e2e") (window as unknown as { __t: object }).__t = { ui, live, get, set };
 
 const sync = () => J.sensors({ camera: !!camera.stream, mic: mic.on, awake: rested.awake });
 const why = (e: unknown, dev: string) => { const n = (e as DOMException)?.name; return n === "NotAllowedError" ? (phone?.kind === "android" ? `Android is blocking the ${dev}. Allow it in Settings > Apps > Orion JARVIS > Permissions.` : phone ? `The ${dev} is blocked. Allow it for this site in your browser, then try again.` : `Windows is blocking the ${dev}. Allow it in Settings > Privacy & security.`) : n === "NotFoundError" ? `No ${dev} was found.` : n === "NotReadableError" ? `The ${dev} is in use by another ${phone ? "app" : "program"}.` : e instanceof Error ? e.message : String(e); };
@@ -56,21 +60,26 @@ function look() {
   if (rested.cameraOff && camera.stream) { stopCamera(); caption(rested.cameraOff === "hot" ? "The phone is getting hot, so I switched the camera off." : "Nobody used the camera for a while, so I switched it off."); }
   if (rested.maxFps !== old.maxFps) pace(); if (rested.awake !== old.awake) sync();
 }
-if (phone) { setInterval(look, 2000); for (const e of ["pointerdown", "keydown"]) addEventListener(e, used, true); }
+if (phone) { addEventListener("jarvis-strained", (e) => { live.strained = (e as CustomEvent<boolean>).detail; }); addEventListener("jarvis-covered", (e) => { live.covered = (e as CustomEvent<boolean>).detail; document.body.classList.toggle("covered", live.covered); if (!live.covered) dispatchEvent(new Event("jarvis-wake")); }); setInterval(look, 2000); for (const e of ["pointerdown", "keydown"]) addEventListener(e, used, true); }
 
 export async function save(p: Partial<Settings>) {
   const old = get().settings!, next = await J.saveSettings(p); set({ settings: next });
   if (camera.stream) { if (old.camera.deviceId !== next.camera.deviceId || old.camera.delegate !== next.camera.delegate) { camera.stop(); await startCamera(); } else pace(); }
   if (mic.on && old.voice.deviceId !== next.voice.deviceId) { stopMic(); await startMic(); }
 }
-export function clearDesk() { if (get().panels.length) set((s) => ({ panels: [], focus: null, full: null, ripple: s.ripple + 1 })); void J.desk({ t: "clear" }); }
+export function clearDesk() { if (get().panels.length) set((s) => ({ panels: s.panels.filter((p) => p.pinned), focus: null, full: null, ripple: s.ripple + 1 })); void J.desk({ t: "clear" }); }
 /** Shows the desk. The camera is a separate matter: a presentation doesn't need it. */
 export function showDesk() {
   if (get().view === "holo") return; set((s) => ({ view: "holo", settingsOpen: false, ripple: s.ripple + 1 })); void J.desk({ t: "visible", on: true });
 }
+/** Goes to one of the places in the menu. Pictures come from the same engine as a spoken request. */
+export function go(p: Place, companies: string[] = COMPANIES) {
+  set({ sheet: null, settingsOpen: false }); if (p === "intelligence") { closeHolo(); return; } showDesk();
+  if (p === "portfolio" || p === "operations" || p === "research") void J.desk({ t: "show", businesses: companies, topic: p }); else if (p === "workspaces") set({ sheet: "rooms" }); else openPanel(p === "memory" ? "memory" : p === "communications" ? "conversation" : "system");
+}
 export async function openHolo(): Promise<string | null> {
   if (get().view === "holo") return null; showDesk();
-  if (!get().panels.length) { const l = lastOpen(); if (l.length) for (const n of compact() ? l.slice(-1) : l) openPanel(n); else if (!compact()) { openPanel("system", { x: 0.17, y: 0.33 }, "default"); openPanel("clock", { x: 0.83, y: 0.22 }, "default"); } }
+  if (!get().panels.length) { const l = lastOpen(); if (l.length) for (const n of compact() ? l.slice(-1) : l) openPanel(n); }
   return get().settings!.camera.allowed ? startCamera() : "The holo desk is open, but the camera isn't allowed yet, so I can't see your hands.";
 }
 export function closeHolo() { set({ view: "hud", menus: {}, drag: null, full: null, sheet: null }); void J.desk({ t: "visible", on: false }); if (!get().settings!.camera.autoStart && !guards()) stopCamera(); }
@@ -86,6 +95,7 @@ async function command(c: UiCommand): Promise<string | null> {
       if (phone && !PANELS.some((x) => x.name === n)) return "There's nothing like that to show on a phone. That one is for the Windows version.";
       if (n === "settings" && s.view !== "holo") { set({ settingsOpen: c.open }); return c.open ? "Settings are open." : null; }
       if (!c.open) { closePanel(n); return null; } if (s.view !== "holo") await openHolo(); openPanel(n); return null; }
+    case "place": go(c.name); return null;
     case "clear": clearDesk(); return null;
     case "calibrate": if (!camera.stream) return "Turn the camera on first."; set({ calibrating: true }); return "Move your hand around the whole area you want to use.";
     default: return null;
@@ -107,17 +117,23 @@ function sendOverlay() {
 function linger(ms = 2500) { clearTimeout(capTimer); capTimer = window.setTimeout(() => set({ caption: "" }), ms); }
 let capTimer = 0; function caption(text: string) { set({ caption: text }); clearTimeout(capTimer); capTimer = window.setTimeout(() => set({ caption: "" }), 3500 + text.length * 70); }
 
+/** The course of a request begins with what was asked and ends when nothing is going on any more. */
+const trail = (f: (t: Trail | null) => Trail | null) => set((s) => { const t = f(s.trail); return t === s.trail ? {} : { trail: t }; });
+const running = (t: Trail | null) => !!t && !t.end;
+function settle(stopped = false) { trail((t) => (t && !t.end ? finish(t, Date.now(), stopped) : t)); setTimeout(() => set({}), SHOWN_MS + 150); } // the second look takes a shown failure away again
+
 export async function boot() {
   let resume = { camera: false, mic: false };
   J.on((p) => {
     switch (p.ch) {
-      case "phase": set({ phase: p.v }); break;
-      case "turn": if (p.v.role === "user") used(); set((s) => ({ turns: (s.turns.some((t) => t.id === p.v.id) ? s.turns.map((t) => (t.id === p.v.id ? p.v : t)) : [...s.turns, p.v]).slice(-60) })); break;
-      case "exec": { const isNew = p.v.status === "awaiting_approval" && pending(get())?.id !== p.v.id; if (isNew) ui.approvalAppeared(); if (!(p.v.readOnly && p.v.source === "ui")) putExec(p.v); if (p.v.status !== "awaiting_approval" && get().approveHold) set({ approveHold: 0 }); break; }
+      case "phase": set({ phase: p.v }); if (p.v === "idle" && running(get().trail)) settle(); break;
+      case "trace": trail((t) => (t && !t.end ? onTrace(t, p.v) : t)); break;
+      case "turn": if (p.v.role === "user") { used(); trail(() => begin(p.v.text, p.v.at)); } set((s) => ({ turns: (s.turns.some((t) => t.id === p.v.id) ? s.turns.map((t) => (t.id === p.v.id ? p.v : t)) : [...s.turns, p.v]).slice(-60) })); break;
+      case "exec": { const isNew = p.v.status === "awaiting_approval" && pending(get())?.id !== p.v.id; if (isNew) ui.approvalAppeared(); if (!(p.v.readOnly && p.v.source === "ui")) { putExec(p.v); trail((t) => onExec(running(t) ? t! : begin(p.v.title, p.v.requestedAt), p.v, Date.now())); if (get().phase === "idle" && !["executing", "awaiting_approval"].includes(p.v.status)) settle(); } if (p.v.status !== "awaiting_approval" && get().approveHold) set({ approveHold: 0 }); break; }
       case "stats": if (p.v.care) condition = p.v.care; set((s) => ({ stats: [...s.stats, p.v].slice(-60) })); break;
       case "speech": set({ speech: p.v }); break;
       case "say": caption(p.v.text); clearTimeout(capTimer); voice.say(p.v.text, p.v.id); break; case "hush": voice.hush(); linger(0); break;
-      case "desk": deskEvent(p.v); break;
+      case "desk": { const e = p.v; if (e.t === "view" && !running(get().trail)) trail(() => begin(e.view.title, Date.now())); deskEvent(e); trail((t) => (t && !t.end ? onDesk(t, e, get().desk, Date.now()) : t)); if (e.t === "done" && e.state === "interrupted") settle(true); break; }
       case "ui": void command(p.v.command).catch((e) => String(e?.message ?? e)).then((r) => J.uiDone(p.v.id, r)); break;
       case "activate": set({ hidden: false }); pace(); if (resume.camera && get().view === "holo") void startCamera(); resume.camera = false; break;
       case "clap": if (get().view === "holo") clearDesk(); else void openHolo(); break;
@@ -129,6 +145,7 @@ export async function boot() {
     }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) set({ hidden: false }); });
+  for (const e of ["online", "offline"]) addEventListener(e, () => set({ online: navigator.onLine !== false }));
   setInterval(() => { if (get().hidden) sendOverlay(); }, 250);
   void J.desk({ t: "sync" });
   const b = await J.boot(); set({ boot: b, settings: b.settings, onboarding: b.firstRun });

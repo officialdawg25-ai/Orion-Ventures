@@ -274,7 +274,9 @@ static class JarvisHost {
     public static void Media(string a) { int vk = a == "next" ? 0xB0 : a == "previous" ? 0xB1 : a == "stop" ? 0xB2 : a == "play_pause" ? 0xB3 : 0; if (vk == 0) throw new Exception("unknown media action"); Send(new[] { K(vk, false), K(vk, true) }); }
   }
   const uint MOUSEEVENTF_MOVE = 1, MOUSEEVENTF_LEFTDOWN = 2, MOUSEEVENTF_LEFTUP = 4, MOUSEEVENTF_WHEEL = 0x800, MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_ABSOLUTE = 0x8000;
-  static void Mouse(int x, int y, int data, uint flags) { var i = new INPUT { type = 0 }; i.u.mi.dx = x; i.u.mi.dy = y; i.u.mi.mouseData = unchecked((uint)data); i.u.mi.dwFlags = flags; SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT))); }
+  static void Mouse(int x, int y, int data, uint flags) { var i = new INPUT { type = 0 }; i.u.mi.dx = x; i.u.mi.dy = y; i.u.mi.mouseData = unchecked((uint)data); i.u.mi.dwFlags = flags; var one = new[] { i };
+    // Windows can turn a step down when its input queue is busy. It says so, and the step is offered again.
+    for (int k = 0; k < 5 && SendInput(1, one, Marshal.SizeOf(typeof(INPUT))) != 1; k++) System.Threading.Thread.Sleep(2); }
 
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }

@@ -15,8 +15,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.FrameMetrics
 import android.view.Gravity
 import android.view.View
+import android.view.ViewStructure
+import android.view.Window
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -69,6 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         val root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.background)) }
         setContentView(root)
+        drawn.start(); window.addOnFrameMetricsAvailableListener(frames, Handler(drawn.looper))
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.updatePadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
@@ -95,7 +99,10 @@ class MainActivity : ComponentActivity() {
         speaker = Speaker(this, { id, on -> event(JSONObject().put("t", "tts").put("id", id).put("on", on)) }) { event(JSONObject().put("t", "tts").put("id", it).put("on", true).put("word", true)) }
         vault = KeyVault(this); session = KeyVault(this, "orion")
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
-        web = WebView(this).apply {
+        // Android's long screenshot calls into the app at a bad moment now and then, and that crashed it. The page scrolls inside itself, so nothing is lost.
+        if (Build.VERSION.SDK_INT >= 31) root.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE or View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
+        // An assistant app can ask for all text on the screen. That froze JARVIS for seconds, and figures of the companies are not for another app to read.
+        web = object : WebView(this) { override fun onProvideVirtualStructure(structure: ViewStructure?) {} }.apply {
             setBackgroundColor(getColor(R.color.background)); overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
                 javaScriptEnabled = true; domStorageEnabled = true; mediaPlaybackRequiresUserGesture = false
@@ -115,6 +122,19 @@ class MainActivity : ComponentActivity() {
      */
     override fun onPause() { super.onPause(); awayAt = SystemClock.elapsedRealtime(); if (asking == null && !isInMultiWindowMode) away(true) }
     override fun onResume() { super.onResume(); away(false) }
+    /** Something of Android's lies over the app, such as the notifications. Nothing is drawn underneath it. In split screen the app stays in view without the focus. */
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (::web.isInitialized) run("window.__jarvis&&window.__jarvis.covered(${!has && !isInMultiWindowMode})") }
+    /**
+     * How long Android needs for a whole picture of the app. The page can only time its own part. When it takes too long, the page is told, and it
+     * asks for two pictures a second instead of thirty, so that taps are still answered while other apps need the processor.
+     */
+    private val drawn = HandlerThread("jarvis-frames")
+    private var frameMs = 0.0
+    private var strained = false
+    private val frames = Window.OnFrameMetricsAvailableListener { _, m, _ ->
+        frameMs += (minOf(m.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6, 1000.0) - frameMs) * 0.2
+        if (if (strained) frameMs < 50 else frameMs > 120) { strained = !strained; run("window.__jarvis&&window.__jarvis.strained($strained)") }
+    }
     override fun onStop() { super.onStop(); speechWait.postDelayed(freeSpeech, 45_000); away(true); if (::web.isInitialized) web.onPause() }
     override fun onStart() { super.onStart(); speechWait.removeCallbacks(freeSpeech); if (freed) { freed = false; startSpeech(wake) }; if (::web.isInitialized) web.onResume() }
     /** Another app is in front. The speech models are given back, sooner when Android asks for memory, and loaded again on return. */
@@ -130,6 +150,7 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) { speechWait.removeCallbacks(freeSpeech); freeSpeech.run() } }
     private fun away(on: Boolean) { if (!::web.isInitialized) return; if (on) speaker.hush(); run("window.__jarvis&&window.__jarvis.away($on)") }
     override fun onDestroy() {
+        window.removeOnFrameMetricsAvailableListener(frames); drawn.quitSafely()
         super.onDestroy()
         if (::web.isInitialized) { web.destroy(); phone.close(); speaker.close() }
         speechWait.removeCallbacks(freeSpeech); speech.post { engine?.close(); engine = null }; speechThread.quitSafely(); work.shutdown(); net.shutdown()
@@ -232,7 +253,7 @@ class MainActivity : ComponentActivity() {
     // ---- answers to the page
     private fun js(v: Any?): String = when (v) { null -> "null"; is String -> JSONObject.quote(v); else -> v.toString() }
     private fun event(o: JSONObject) = run("window.__jarvis.event($o)")
-    private fun run(code: String) { runOnUiThread { if (!isDestroyed) web.evaluateJavascript(code, null) } }
+    private fun run(code: String) { runOnUiThread { if (!isDestroyed && ::web.isInitialized) web.evaluateJavascript(code, null) } } // there is no page when the web view is too old
     /** Runs on the main thread and waits, so that a failure reaches whoever asked. */
     private fun onMain(f: () -> Unit) {
         val r = java.util.concurrent.FutureTask { f() }

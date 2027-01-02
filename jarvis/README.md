@@ -47,6 +47,19 @@ Every picture names its source and the time it was read, and is marked live, sav
 - **Drag** a window by its title, **resize** it at its corner, or use the buttons in its title for full screen, minimise and close. Hands work too.
 - *Conversation* in *Settings* chooses between an open conversation (no name needed once it has begun) and always starting with "Jarvis".
 
+## Find your way around
+
+On a phone, *Menu* has the eight places. On a large screen they are always on the left. You can also say them: "open the portfolio", "open engineering workspace", "show outstanding operational issues", "research VYBE", "what do you remember", "go home".
+
+| On a phone | Does | Button for the same |
+|---|---|---|
+| Swipe sideways on a presentation | Next or previous subject | The row of subjects |
+| Two fingers, or two taps, on a drawing | Makes it larger | + and − |
+| Press and hold a window's title | Shows what you can do with it | The three dots |
+| Pull a list down | Closes it | The cross |
+
+The core shows what JARVIS is doing. When it reads something, the services it asks light up around it. Anything you pin stays when you ask for something else.
+
 ## Use on Windows
 
 | Say or do | What happens |

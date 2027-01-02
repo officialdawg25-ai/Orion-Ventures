@@ -25,7 +25,5 @@ rec=$(adb shell dumpsys audio | grep -c "pack:$app.*rec start" || true); cam=$(a
 note "in the background: $locks wake locks, $svc services of its own, $jobs jobs, $al alarms, camera users $cam (user $uid)"; [ "$locks$svc$jobs$al$cam" = 00000 ] || fault "something is left in the background"
 adb logcat -c; adb shell am start -n $app/.MainActivity > /dev/null; timeout 60 bash -c 'until adb logcat -d -s Jarvis | grep -q "Speech is ready"; do sleep 1; done'; note "back again: $(adb logcat -d -s Jarvis | grep -o 'Speech is ready.*' | tail -1)"
 note "storage: $(adb shell du -sk /data/data/$app | awk '{print int($1/1024)}') MB of data, $(adb shell "du -sk \$(dirname \$(pm path $app | sed 's/package://'))" | awk '{print int($1/1024)}') MB installed"
-# Thousands of random touches, turns and keys. It must neither crash nor stop answering.
-adb logcat -c; adb shell monkey -p $app --throttle 40 --pct-syskeys 0 --pct-appswitch 5 -s 11 -v 4000 > "$out/monkey.txt" 2>&1 || { tail -30 "$out/monkey.txt"; exit 1; }
-adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $app" && exit 1; grep -q "Events injected: 4000" "$out/monkey.txt"; note "4000 random touches and keys: no crash, no freeze"
+bash "$(dirname "$0")/android-stress.sh" "$out" 11 12 13 | tee -a "$out/care.txt"
 [ $bad = 0 ]

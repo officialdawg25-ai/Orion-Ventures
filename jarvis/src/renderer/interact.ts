@@ -143,7 +143,7 @@ export class Interaction {
     if (a) { void window.jarvis.approve("pinch"); return; }
     if (el instanceof HTMLInputElement && el.type === "range") return;
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus();
-    el.click(); ripple(x, y);
+    if (typeof el.click === "function") el.click(); else (el as Element).dispatchEvent(new MouseEvent("click", { bubbles: true })); /* a part of a drawing */ ripple(x, y);
   }
   private scroll(x: number, y: number, dx: number, dy: number) {
     let el = document.elementFromPoint(x, y) as HTMLElement | null;
